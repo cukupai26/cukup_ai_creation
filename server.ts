@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
@@ -1772,6 +1773,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 // Serve frontend with Vite in dev, static files in prod
 async function startServer() {
+  const httpServer = http.createServer(app);
   const distPath = path.resolve(process.cwd(), 'dist');
   const distExists = fs.existsSync(path.resolve(distPath, 'index.html'));
   const isProduction =
@@ -1780,7 +1782,10 @@ async function startServer() {
 
   if (!isProduction) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -1791,7 +1796,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`CUKUP server listening on port ${PORT}`);
   });
 }
