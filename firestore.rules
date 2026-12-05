@@ -1,0 +1,445 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedPermanentUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedBootstrappedAdmin() {
+      return isVerifiedPermanentUser() &&
+        request.auth.token.email == 'ahmad.ishabuddin@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isVerifiedBootstrappedAdmin() ||
+        (isVerifiedPermanentUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+      );
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidMonitoringParticipant(data, participantUid) {
+      return data.keys().hasAll([
+          'uid',
+          'consentAccepted',
+          'consentStatus',
+          'consentVersion',
+          'accountType',
+          'appLanguage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'consentAccepted',
+          'consentStatus',
+          'consentVersion',
+          'accountType',
+          'appLanguage',
+          'familySpaceId',
+          'createdAt',
+          'updatedAt',
+          'revokedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == participantUid &&
+        data.uid == request.auth.uid &&
+        data.consentAccepted is bool &&
+        data.consentStatus in ['accepted', 'revoked'] &&
+        ((data.consentAccepted == true && data.consentStatus == 'accepted') ||
+         (data.consentAccepted == false && data.consentStatus == 'revoked')) &&
+        data.consentVersion is string && data.consentVersion.size() >= 1 && data.consentVersion.size() <= 32 &&
+        data.accountType in ['anonymous', 'linked_permanent'] &&
+        data.appLanguage in ['id', 'en'] &&
+        (!('familySpaceId' in data) || isValidId(data.familySpaceId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('revokedAt' in data) || data.revokedAt is timestamp);
+    }
+
+    function isValidMonitoringEvent(data, participantUid, eventId) {
+      return data.keys().hasAll([
+          'eventId',
+          'uid',
+          'featureKey',
+          'actionType',
+          'appMode',
+          'appLanguage',
+          'timestamp'
+        ]) &&
+        data.keys().hasOnly([
+          'eventId',
+          'uid',
+          'featureKey',
+          'actionType',
+          'appMode',
+          'appLanguage',
+          'subTab',
+          'timestamp'
+        ]) &&
+        isValidId(data.eventId) &&
+        data.eventId == eventId &&
+        isValidId(data.uid) &&
+        data.uid == participantUid &&
+        data.uid == request.auth.uid &&
+        data.featureKey in [
+          'pencatatan_transaksi',
+          'pemindaian_struk',
+          'uang_aman_hari_ini',
+          'analisis_kondisi_keuangan',
+          'deficit_closer',
+          'pemetaan_sumber_daya',
+          'pengelolaan_usaha_mikro',
+          'realisasi_penjualan',
+          'social_hub_direktori',
+          'social_hub_pencocokan',
+          'social_hub_pemulihan',
+          'tanya_cukup'
+        ] &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 40 &&
+        data.appMode in ['isi', 'demo'] &&
+        data.appLanguage in ['id', 'en'] &&
+        (!('subTab' in data) || (data.subTab is string && data.subTab.size() >= 1 && data.subTab.size() <= 40)) &&
+        data.timestamp is timestamp &&
+        data.timestamp == request.time;
+    }
+
+    function isValidPilotImpactSurvey(data, surveyId) {
+      return data.keys().hasAll([
+          'surveyId',
+          'uid',
+          'checkpoint',
+          'financialConfidenceScore',
+          'stressLevelScore',
+          'perceivedHelpfulnessScore',
+          'status',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'surveyId',
+          'uid',
+          'checkpoint',
+          'financialConfidenceScore',
+          'stressLevelScore',
+          'perceivedHelpfulnessScore',
+          'status',
+          'createdAt'
+        ]) &&
+        isValidId(data.surveyId) &&
+        data.surveyId == surveyId &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.checkpoint in ['D0', 'D7', 'D30', 'D90', 'D180'] &&
+        data.financialConfidenceScore is int && data.financialConfidenceScore >= 1 && data.financialConfidenceScore <= 5 &&
+        data.stressLevelScore is int && data.stressLevelScore >= 1 && data.stressLevelScore <= 5 &&
+        data.perceivedHelpfulnessScore is int && data.perceivedHelpfulnessScore >= 1 && data.perceivedHelpfulnessScore <= 5 &&
+        data.status == 'submitted' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidIdentityMigration(data, migrationId) {
+      return data.keys().hasAll([
+          'migrationId',
+          'previousUid',
+          'newPermanentUid',
+          'method',
+          'status',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'migrationId',
+          'previousUid',
+          'newPermanentUid',
+          'method',
+          'status',
+          'createdAt'
+        ]) &&
+        isValidId(data.migrationId) &&
+        data.migrationId == migrationId &&
+        isValidId(data.previousUid) &&
+        isValidId(data.newPermanentUid) &&
+        data.newPermanentUid == request.auth.uid &&
+        data.method in ['firebase_link', 'verified_mapping'] &&
+        data.status == 'completed' &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidFamilySpace(data, spaceId) {
+      return data.keys().hasAll([
+          'spaceId',
+          'ownerUid',
+          'label',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'spaceId',
+          'ownerUid',
+          'label',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.spaceId) &&
+        data.spaceId == spaceId &&
+        isValidId(data.ownerUid) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 64 &&
+        data.status in ['active', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFamilySpaceMember(data, spaceId, memberUid) {
+      return data.keys().hasAll(['memberUid', 'spaceId', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['memberUid', 'spaceId', 'role', 'joinedAt']) &&
+        isValidId(data.memberUid) &&
+        data.memberUid == memberUid &&
+        isValidId(data.spaceId) &&
+        data.spaceId == spaceId &&
+        data.role in ['owner', 'editor', 'viewer'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidMonitoringConfig(data, configId) {
+      return data.keys().hasAll([
+          'configId',
+          'collectionEnabled',
+          'retentionDays',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'configId',
+          'collectionEnabled',
+          'retentionDays',
+          'killSwitchReason',
+          'updatedByUid',
+          'updatedAt'
+        ]) &&
+        isValidId(data.configId) &&
+        data.configId == configId &&
+        data.collectionEnabled is bool &&
+        data.retentionDays is int && data.retentionDays >= 1 && data.retentionDays <= 365 &&
+        (!('killSwitchReason' in data) || (data.killSwitchReason is string && data.killSwitchReason.size() <= 200)) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // --- MATCH BLOCKS ---
+
+    // 1. Connection Health Check Document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // 2. Trusted Admin Registry (client writes completely forbidden)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isVerifiedBootstrappedAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 3. Global Monitoring Config & Kill-Switch
+    match /monitoring_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isVerifiedBootstrappedAdmin();
+      allow create, update: if isAdmin() && isValidId(configId) && isValidMonitoringConfig(incoming(), configId);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // 4. Anonymous Participant Consent & Lifecycle
+    match /monitoring_participants/{participantUid} {
+      allow get: if isValidId(participantUid) && (isOwner(participantUid) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(participantUid) &&
+        isOwner(participantUid) &&
+        isValidMonitoringParticipant(incoming(), participantUid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(participantUid) &&
+        isValidMonitoringParticipant(incoming(), participantUid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(participantUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['consentAccepted', 'consentStatus', 'appLanguage', 'updatedAt', 'revokedAt'])) ||
+          (isOwner(participantUid) &&
+            existing().accountType == 'anonymous' &&
+            incoming().accountType == 'linked_permanent' &&
+            isVerifiedPermanentUser() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['accountType', 'updatedAt'])) ||
+          (isOwner(participantUid) &&
+            'familySpaceId' in incoming() &&
+            exists(/databases/$(database)/documents/family_spaces/$(incoming().familySpaceId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['familySpaceId', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(participantUid) && (isOwner(participantUid) || isAdmin());
+
+      // Subcollection: Non-PII 12-Feature Telemetry Events (Master Gate: Parent Consent Required)
+      match /events/{eventId} {
+        allow get: if isValidId(participantUid) && isValidId(eventId) && (isOwner(participantUid) || isAdmin());
+        allow list: if isSignedIn() && (existing().uid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+        allow create: if isSignedIn() &&
+          isValidId(participantUid) &&
+          isValidId(eventId) &&
+          isOwner(participantUid) &&
+          isValidMonitoringEvent(incoming(), participantUid, eventId) &&
+          exists(/databases/$(database)/documents/monitoring_participants/$(participantUid)) &&
+          get(/databases/$(database)/documents/monitoring_participants/$(participantUid)).data.consentAccepted == true &&
+          get(/databases/$(database)/documents/monitoring_participants/$(participantUid)).data.consentStatus == 'accepted';
+
+        allow update: if isAdmin() && isValidId(participantUid) && isValidId(eventId) && isValidMonitoringEvent(incoming(), participantUid, eventId);
+        allow delete: if isValidId(participantUid) && isValidId(eventId) && (isOwner(participantUid) || isAdmin());
+      }
+    }
+
+    // 5. Pilot Impact Surveys (D0, D7, D30, D90, D180)
+    match /pilot_impact_surveys/{surveyId} {
+      allow get: if isValidId(surveyId) && (isOwner(existing().uid) || isAdmin());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(surveyId) &&
+        isValidPilotImpactSurvey(incoming(), surveyId) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/monitoring_participants/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/monitoring_participants/$(request.auth.uid)).data.consentAccepted == true;
+
+      // Terminal State Locking: 'submitted' cannot be altered by non-admins
+      allow update: if isAdmin() &&
+        isValidId(surveyId) &&
+        isValidPilotImpactSurvey(incoming(), surveyId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(surveyId) && (isOwner(existing().uid) || isAdmin());
+    }
+
+    // 6. Future Account Migration Mappings (Requires Verified Permanent User)
+    match /identity_migrations/{migrationId} {
+      allow get: if isValidId(migrationId) && (isOwner(existing().newPermanentUid) || isAdmin());
+      allow list: if isSignedIn() && (existing().newPermanentUid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+      allow create: if isVerifiedPermanentUser() &&
+        isValidId(migrationId) &&
+        isValidIdentityMigration(incoming(), migrationId) &&
+        exists(/databases/$(database)/documents/monitoring_participants/$(incoming().previousUid));
+
+      allow update: if isAdmin() &&
+        isValidId(migrationId) &&
+        isValidIdentityMigration(incoming(), migrationId) &&
+        incoming().previousUid == existing().previousUid &&
+        incoming().newPermanentUid == existing().newPermanentUid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(migrationId) && isAdmin();
+    }
+
+    // 7. FamilySpace (Decoupled from individual participant UID)
+    match /family_spaces/{spaceId} {
+      allow get: if isValidId(spaceId) && (
+        isAdmin() ||
+        isOwner(existing().ownerUid) ||
+        (isSignedIn() && exists(/databases/$(database)/documents/family_spaces/$(spaceId)/members/$(request.auth.uid)))
+      );
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+      allow create: if isVerifiedPermanentUser() &&
+        isValidId(spaceId) &&
+        isValidFamilySpace(incoming(), spaceId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedPermanentUser() &&
+        isValidId(spaceId) &&
+        isValidFamilySpace(incoming(), spaceId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(existing().ownerUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['label', 'status', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(spaceId) && (isOwner(existing().ownerUid) || isAdmin());
+
+      // Subcollection: FamilySpace Members (Master Gate relational check against parent space)
+      match /members/{memberUid} {
+        allow get: if isValidId(spaceId) && isValidId(memberUid) && (
+          isAdmin() ||
+          isOwner(memberUid) ||
+          (isSignedIn() && exists(/databases/$(database)/documents/family_spaces/$(spaceId)) &&
+            get(/databases/$(database)/documents/family_spaces/$(spaceId)).data.ownerUid == request.auth.uid)
+        );
+        allow list: if isSignedIn() && (existing().memberUid == request.auth.uid || isVerifiedBootstrappedAdmin());
+
+        allow create: if isVerifiedPermanentUser() &&
+          isValidId(spaceId) &&
+          isValidId(memberUid) &&
+          isValidFamilySpaceMember(incoming(), spaceId, memberUid) &&
+          incoming().joinedAt == request.time &&
+          exists(/databases/$(database)/documents/family_spaces/$(spaceId)) &&
+          get(/databases/$(database)/documents/family_spaces/$(spaceId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isVerifiedPermanentUser() &&
+          isValidId(spaceId) &&
+          isValidId(memberUid) &&
+          isValidFamilySpaceMember(incoming(), spaceId, memberUid) &&
+          incoming().memberUid == existing().memberUid &&
+          incoming().spaceId == existing().spaceId &&
+          incoming().joinedAt == existing().joinedAt && (
+            isAdmin() ||
+            (exists(/databases/$(database)/documents/family_spaces/$(spaceId)) &&
+              get(/databases/$(database)/documents/family_spaces/$(spaceId)).data.ownerUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role']))
+          );
+
+        allow delete: if isValidId(spaceId) && isValidId(memberUid) && (
+          isAdmin() ||
+          isOwner(memberUid) ||
+          (isSignedIn() && exists(/databases/$(database)/documents/family_spaces/$(spaceId)) &&
+            get(/databases/$(database)/documents/family_spaces/$(spaceId)).data.ownerUid == request.auth.uid)
+        );
+      }
+    }
+  }
+}

@@ -5,6 +5,8 @@ import {
   ConfirmedUpcomingIncome,
   SalesTargetCalculationInput,
   SalesTargetCalculationResult,
+  BusinessSaleRecord,
+  DeficitClosureProgress,
   Language
 } from '../types';
 
@@ -29,9 +31,10 @@ export interface CashflowMetrics {
   dailyVariableSpending: number;
   projectedEndOfMonthBalance: number;
   projectedDeficit: number;
-  status: 'AMAN' | 'PERLU_WASPADA' | 'KRITIS';
+  status: 'AMAN' | 'PERLU_WASPADA' | 'KRITIS' | 'DEFISIT';
   statusReason: string;
   notes: string[];
+  hasInsufficientData?: boolean;
 
   // Aliases for backwards compatibility with existing UI components
   totalIncome: number;
@@ -103,7 +106,7 @@ export function isFixedExpense(
 }
 
 /**
- * Comprehensive financial calculation engine for CukupAI.
+ * Comprehensive financial calculation engine for CUKUP.
  * Fully isolates reporting periods, distinguishes fixed vs variable spending,
  * integrates confirmed upcoming income, safely manages opening balances,
  * and eliminates double-counting of bills.
@@ -240,34 +243,47 @@ export function calculateCashflowMetrics(
   // currentBalance + confirmedUpcomingIncome - unpaidMandatoryUpcomingExpenses - projectedRemainingVariable
   const projectedEndOfMonthBalance = flexibleFunds - projectedRemainingVariable;
 
-  // 11. Status and Reason determination
+  // 11. Status and Reason determination based on the 6 Core Financial Principles:
+  // Principle 4 & 5: Holistically evaluate balance, unpaid mandatory bills, confirmed income, and pace.
   const isEn = options?.lang === 'en';
   let status: 'AMAN' | 'PERLU_WASPADA' | 'KRITIS' = 'AMAN';
   let statusReason = '';
   const notes: string[] = [];
 
-  const isFlexibleNegative = flexibleFunds < 0;
-  const isProjectedDeficit = projectedEndOfMonthBalance < 0;
+  const hasInsufficientData = transactions.length === 0 && openingBalanceAmount === 0 && unpaidMandatoryUpcomingExpenses === 0;
 
-  if (isFlexibleNegative || projectedEndOfMonthBalance < -50000) {
-    status = 'KRITIS';
-    const deficitAmount = Math.abs(Math.min(flexibleFunds, projectedEndOfMonthBalance));
-    statusReason = isEn
-      ? `Warning: Cashflow is projected to run a deficit of Rp${deficitAmount.toLocaleString('id-ID')} before month-end.`
-      : `Peringatan: Arus kas berpotensi defisit Rp${deficitAmount.toLocaleString('id-ID')} sebelum akhir bulan.`;
-  } else if (
-    (dailyVariableSpending > 0 && safeDailySpending < dailyVariableSpending * 0.75) || 
-    flexibleFunds < 100000
-  ) {
-    status = 'PERLU_WASPADA';
-    statusReason = isEn
-      ? `Daily safe spending limit (Rp${safeDailySpending.toLocaleString('id-ID')}) is below your current daily spending pace (Rp${dailyVariableSpending.toLocaleString('id-ID')}).`
-      : `Batas aman harian (Rp${safeDailySpending.toLocaleString('id-ID')}) berada di bawah belanja harian berjalan Anda (Rp${dailyVariableSpending.toLocaleString('id-ID')}).`;
-  } else {
+  // Principle 6: If data is insufficient, provide a clear helpful explanation instead of misleading conclusions.
+  if (hasInsufficientData) {
     status = 'AMAN';
     statusReason = isEn
-      ? `Cashflow is within safe limits. Maintain flexible spending below Rp${safeDailySpending.toLocaleString('id-ID')}/day.`
-      : `Arus kas berada dalam batas aman. Pertahankan belanja di bawah Rp${safeDailySpending.toLocaleString('id-ID')}/hari.`;
+      ? 'No transactions or opening balance recorded yet. Please set your opening balance or record transactions to evaluate cashflow.'
+      : 'Belum ada data transaksi atau saldo awal yang dicatat. Silakan atur saldo kas awal atau catat transaksi untuk melihat evaluasi kas.';
+  } else if (flexibleFunds < 0 || currentBalance < 0) {
+    // Principle 3: If projected balance shows a shortage to fulfill obligations, trigger DEFISIT (KRITIS).
+    status = 'KRITIS';
+    const deficitAmount = Math.abs(flexibleFunds < 0 ? flexibleFunds : currentBalance);
+    statusReason = isEn
+      ? `Deficit Alert: Available funds and confirmed income fall short of mandatory bills by ${formatIDR(deficitAmount)}. Please prioritize mandatory expenses immediately.`
+      : `Peringatan Defisit: Dana tersedia dan pemasukan terkonfirmasi kurang ${formatIDR(deficitAmount)} untuk menutup kewajiban wajib. Segera prioritaskan pos wajib.`;
+  } else if (dailyVariableSpending > safeDailySpending && dailyVariableSpending > 0) {
+    // Principle 2: If actual daily spending exceeds the safe daily limit, show PERLU WASPADA.
+    // Operator comparison strictly verified: dailyVariableSpending > safeDailySpending
+    status = 'PERLU_WASPADA';
+    statusReason = isEn
+      ? `Caution: Daily spending pace (${formatIDR(dailyVariableSpending)}/day) exceeds your safe daily limit (${formatIDR(safeDailySpending)}/day). Slow down flexible spending to avoid a month-end deficit.`
+      : `Perlu Waspada: Belanja harian berjalan (${formatIDR(dailyVariableSpending)}/hari) melebihi batas aman harian (${formatIDR(safeDailySpending)}/hari). Tekan belanja fleksibel agar kas tetap aman hingga akhir bulan.`;
+  } else {
+    // Principle 1: If actual daily spending does not exceed safe daily spending and no financial shortage is projected, status is AMAN.
+    status = 'AMAN';
+    if (dailyVariableSpending > 0) {
+      statusReason = isEn
+        ? `Cashflow is safe. Current daily spending (${formatIDR(dailyVariableSpending)}/day) is within your safe limit (${formatIDR(safeDailySpending)}/day). Projected month-end surplus: ${formatIDR(projectedEndOfMonthBalance)}.`
+        : `Arus kas aman terkendali. Belanja harian berjalan (${formatIDR(dailyVariableSpending)}/hari) masih di bawah batas aman (${formatIDR(safeDailySpending)}/hari). Proyeksi akhir bulan surplus ${formatIDR(projectedEndOfMonthBalance)}.`;
+    } else {
+      statusReason = isEn
+        ? `Cashflow is safe. Maintain flexible spending below ${formatIDR(safeDailySpending)}/day for the remaining ${remainingDays} days.`
+        : `Arus kas aman terkendali. Batas aman belanja keluarga adalah ${formatIDR(safeDailySpending)}/hari untuk sisa ${remainingDays} hari ke depan.`;
+    }
   }
 
   // Explanatory notes
@@ -335,6 +351,7 @@ export function calculateCashflowMetrics(
     status,
     statusReason,
     notes,
+    hasInsufficientData,
 
     // Aliases for compatibility
     totalIncome: periodIncome,
@@ -481,4 +498,110 @@ export function calculateSalesTargetPlan(input: SalesTargetCalculationInput): Sa
     assumptions,
   };
 }
+
+/**
+ * Helper to calculate financial breakdown for a business sale record.
+ * Differentiates Gross Revenue (Omzet), Capital Cost (HPP), and Net Profit.
+ */
+export function calculateSaleRecordBreakdown(
+  unitsSold: number,
+  unitPrice: number,
+  costPrice: number,
+  additionalCost: number
+): {
+  grossRevenue: number;
+  capitalCost: number;
+  totalAdditionalCost: number;
+  netProfit: number;
+  profitMarginPercent: number;
+} {
+  const units = Math.max(0, unitsSold || 0);
+  const price = Math.max(0, unitPrice || 0);
+  const cost = Math.max(0, costPrice || 0);
+  const addCost = Math.max(0, additionalCost || 0);
+
+  const grossRevenue = units * price;
+  const capitalCost = units * cost;
+  const totalAdditionalCost = units * addCost;
+  const netProfit = grossRevenue - capitalCost - totalAdditionalCost;
+  const profitMarginPercent = grossRevenue > 0
+    ? Math.round((netProfit / grossRevenue) * 1000) / 10
+    : 0;
+
+  return {
+    grossRevenue,
+    capitalCost,
+    totalAdditionalCost,
+    netProfit,
+    profitMarginPercent,
+  };
+}
+
+/**
+ * Pure calculation engine for Deficit Closure Progress.
+ * 
+ * Rules:
+ * 1. Only realized net profit from PAID sales counts toward closing the deficit.
+ * 2. Pending sales (piutang) or capital costs (HPP) do NOT close the deficit.
+ * 3. Remaining deficit = Math.max(0, deficitTarget - realizedNetProfitPaid).
+ * 4. Estimated days = Math.ceil(remainingDeficit / estimatedDailyNetProfit).
+ * 5. If daily net profit <= 0, days cannot be estimated (returns null).
+ *    Example: Target Rp250.000 / Rp45.000 daily net profit = 5.56 => exactly 6 days!
+ */
+export function calculateDeficitClosureProgress(
+  deficitTarget: number,
+  salesOrPaidProfit: BusinessSaleRecord[] | number,
+  estimatedDailyNetProfit: number
+): DeficitClosureProgress {
+  const target = Math.max(0, Math.round(deficitTarget || 0));
+
+  let realizedNetProfitPaid = 0;
+  let realizedGrossRevenuePaid = 0;
+  let pendingRevenue = 0;
+  let pendingNetProfit = 0;
+
+  if (typeof salesOrPaidProfit === 'number') {
+    realizedNetProfitPaid = Math.max(0, Math.round(salesOrPaidProfit));
+    realizedGrossRevenuePaid = realizedNetProfitPaid;
+  } else if (Array.isArray(salesOrPaidProfit)) {
+    for (const record of salesOrPaidProfit) {
+      if (record.paymentStatus === 'paid') {
+        realizedNetProfitPaid += Math.max(0, record.netProfit || 0);
+        realizedGrossRevenuePaid += Math.max(0, record.grossRevenue || 0);
+      } else {
+        pendingRevenue += Math.max(0, record.grossRevenue || 0);
+        pendingNetProfit += Math.max(0, record.netProfit || 0);
+      }
+    }
+  }
+
+  const remainingDeficit = Math.max(0, target - realizedNetProfitPaid);
+  const progressPercentage = target > 0
+    ? Math.min(100, Math.round((realizedNetProfitPaid / target) * 100))
+    : 100;
+  const isClosed = target === 0 || remainingDeficit === 0;
+
+  let estimatedDaysToClose: number | null = null;
+  if (remainingDeficit === 0) {
+    estimatedDaysToClose = 0;
+  } else if (estimatedDailyNetProfit > 0) {
+    estimatedDaysToClose = Math.ceil(remainingDeficit / estimatedDailyNetProfit);
+  } else {
+    estimatedDaysToClose = null;
+  }
+
+  return {
+    deficitTarget: target,
+    realizedNetProfitPaid,
+    realizedGrossRevenuePaid,
+    pendingRevenue,
+    pendingNetProfit,
+    remainingDeficit,
+    estimatedDailyNetProfit,
+    estimatedDaysToClose,
+    progressPercentage,
+    isClosed,
+  };
+}
+
 

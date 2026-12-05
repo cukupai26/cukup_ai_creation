@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "MonitoringParticipant": {
+      "title": "MonitoringParticipant",
+      "description": "Backend-verified anonymous participant consent and lifecycle status without any PII or financial data.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "consentAccepted": {
+          "type": "boolean"
+        },
+        "consentStatus": {
+          "type": "string",
+          "enum": ["accepted", "revoked"]
+        },
+        "consentVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["anonymous", "linked_permanent"]
+        },
+        "appLanguage": {
+          "type": "string",
+          "enum": ["id", "en"]
+        },
+        "familySpaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "revokedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "consentAccepted",
+        "consentStatus",
+        "consentVersion",
+        "accountType",
+        "appLanguage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonitoringEvent": {
+      "title": "MonitoringEvent",
+      "description": "Non-PII feature usage event strictly tied to a consented participant.",
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "featureKey": {
+          "type": "string",
+          "enum": [
+            "pencatatan_transaksi",
+            "pemindaian_struk",
+            "uang_aman_hari_ini",
+            "analisis_kondisi_keuangan",
+            "deficit_closer",
+            "pemetaan_sumber_daya",
+            "pengelolaan_usaha_mikro",
+            "realisasi_penjualan",
+            "social_hub_direktori",
+            "social_hub_pencocokan",
+            "social_hub_pemulihan",
+            "tanya_cukup"
+          ]
+        },
+        "actionType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "appMode": {
+          "type": "string",
+          "enum": ["isi", "demo"]
+        },
+        "appLanguage": {
+          "type": "string",
+          "enum": ["id", "en"]
+        },
+        "subTab": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "eventId",
+        "uid",
+        "featureKey",
+        "actionType",
+        "appMode",
+        "appLanguage",
+        "timestamp"
+      ]
+    },
+    "PilotImpactSurvey": {
+      "title": "PilotImpactSurvey",
+      "description": "Aggregate D0/D7/D30/D90/D180 pilot impact scores isolated from personal financial transactions.",
+      "type": "object",
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checkpoint": {
+          "type": "string",
+          "enum": ["D0", "D7", "D30", "D90", "D180"]
+        },
+        "financialConfidenceScore": {
+          "type": "integer"
+        },
+        "stressLevelScore": {
+          "type": "integer"
+        },
+        "perceivedHelpfulnessScore": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "surveyId",
+        "uid",
+        "checkpoint",
+        "financialConfidenceScore",
+        "stressLevelScore",
+        "perceivedHelpfulnessScore",
+        "status",
+        "createdAt"
+      ]
+    },
+    "IdentityMigration": {
+      "title": "IdentityMigration",
+      "description": "Verified mapping log between prior anonymous uid and permanent account uid.",
+      "type": "object",
+      "properties": {
+        "migrationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "previousUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "newPermanentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["firebase_link", "verified_mapping"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "migrationId",
+        "previousUid",
+        "newPermanentUid",
+        "method",
+        "status",
+        "createdAt"
+      ]
+    },
+    "FamilySpace": {
+      "title": "FamilySpace",
+      "description": "Shared household workspace separate from individual UID.",
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["spaceId", "ownerUid", "label", "status", "createdAt", "updatedAt"]
+    },
+    "FamilySpaceMember": {
+      "title": "FamilySpaceMember",
+      "description": "Member role mapping inside a FamilySpace.",
+      "type": "object",
+      "properties": {
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "spaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "editor", "viewer"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["memberUid", "spaceId", "role", "joinedAt"]
+    },
+    "MonitoringConfig": {
+      "title": "MonitoringConfig",
+      "description": "Global Founder kill-switch and retention policy configuration.",
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collectionEnabled": {
+          "type": "boolean"
+        },
+        "retentionDays": {
+          "type": "integer"
+        },
+        "killSwitchReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "configId",
+        "collectionEnabled",
+        "retentionDays",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted Founder Admin registry document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["founder_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/monitoring_participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/MonitoringParticipant" },
+      "description": "Consent status and anonymous lifecycle record per verified Firebase UID."
+    },
+    "/monitoring_participants/{participantUid}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/MonitoringEvent" },
+      "description": "Non-PII 12-feature usage telemetry scoped strictly under consented participant."
+    },
+    "/pilot_impact_surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/PilotImpactSurvey" },
+      "description": "D0/D7/D30/D90/D180 pilot outcome check-ins isolated from financial records."
+    },
+    "/identity_migrations/{migrationId}": {
+      "schema": { "$ref": "#/entities/IdentityMigration" },
+      "description": "Verified mapping records for anonymous-to-permanent account migration."
+    },
+    "/family_spaces/{spaceId}": {
+      "schema": { "$ref": "#/entities/FamilySpace" },
+      "description": "Shared FamilySpace entity decoupled from individual participant UIDs."
+    },
+    "/family_spaces/{spaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/FamilySpaceMember" },
+      "description": "Subcollection managing FamilySpace member roles (owner, editor, viewer)."
+    },
+    "/monitoring_config/{configId}": {
+      "schema": { "$ref": "#/entities/MonitoringConfig" },
+      "description": "Post-competition monitoring kill-switch and retention settings."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin authorization lookup collection (client writes strictly blocked)."
+    }
+  }
+}

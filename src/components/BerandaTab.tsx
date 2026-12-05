@@ -15,11 +15,17 @@ import {
   Building2
 } from 'lucide-react';
 import { CashflowMetrics, formatIDR } from '../utils/calculations';
-import { Transaction, UpcomingMandatoryExpense, Language } from '../types';
+import {
+  Transaction,
+  UpcomingMandatoryExpense,
+  Language,
+  AdaptiveNotificationItem,
+  NotificationActionType,
+} from '../types';
 import { DailyCheckIn } from './DailyCheckIn';
 import { CukupAiProCard } from './CukupAiProCard';
+import { NotificationBanner } from './NotificationBanner';
 import { getTranslation, formatI18n } from '../utils/i18n';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface BerandaTabProps {
   metrics: CashflowMetrics;
@@ -36,7 +42,16 @@ interface BerandaTabProps {
   onRecordExpense: () => void;
   onOpenSetOpeningBalance?: () => void;
   onOpenBansos?: () => void;
+  onOpenSocialHub?: () => void;
   onOpenProModal?: () => void;
+  activeNotification?: AdaptiveNotificationItem | null;
+  onNotificationAction?: (
+    item: AdaptiveNotificationItem,
+    actionType?: NotificationActionType
+  ) => void;
+  onMarkNotificationRead?: (id: string) => void;
+  onSnoozeNotification?: () => void;
+  onOpenNotificationSettings?: () => void;
   lang: Language;
 }
 
@@ -55,7 +70,13 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
   onRecordExpense,
   onOpenSetOpeningBalance,
   onOpenBansos,
+  onOpenSocialHub,
   onOpenProModal,
+  activeNotification,
+  onNotificationAction,
+  onMarkNotificationRead,
+  onSnoozeNotification,
+  onOpenNotificationSettings,
   lang,
 }) => {
   const [showCalculationDetails, setShowCalculationDetails] = useState(false);
@@ -63,11 +84,12 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
 
   const getStatusBadge = () => {
     switch (metrics.status) {
+      case 'DEFISIT':
       case 'KRITIS':
         return (
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-xs font-bold">
             <AlertOctagon className="w-3.5 h-3.5 text-rose-600" />
-            <span>{t.statusKritis}</span>
+            <span>{t.statusDefisit || t.statusKritis}</span>
           </div>
         );
       case 'PERLU_WASPADA':
@@ -91,9 +113,6 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
 
   return (
     <div className="space-y-4 pb-20 animate-in fade-in duration-300">
-      {/* PWA Mobile Web App Install Banner */}
-      <PWAInstallButton lang={lang} variant="banner" />
-
       {/* 1. HERO CARD: Uang Aman Hari Ini & Saldo Tersedia */}
       <div className="bg-gradient-to-b from-[#0F382A] to-[#164736] text-[#F7F5EE] rounded-3xl p-5 shadow-lg border border-[#1E5740] relative overflow-hidden">
         {/* Subtle decorative glow */}
@@ -221,7 +240,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
           </div>
         </div>
 
-        {/* Main Action Buttons (Catat Transaksi, Scan Struk, Tanya CukupAI) */}
+        {/* Main Action Buttons (Catat Transaksi, Scan Struk, Tanya Cukup) */}
         <div className="space-y-2 mt-4 relative z-10">
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -251,16 +270,32 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
         </div>
       </div>
 
+      {/* ADAPTIVE IN-APP NOTIFICATION BANNER */}
+      {activeNotification &&
+        onNotificationAction &&
+        onMarkNotificationRead &&
+        onSnoozeNotification &&
+        onOpenNotificationSettings && (
+          <NotificationBanner
+            notification={activeNotification}
+            lang={lang}
+            onTriggerAction={onNotificationAction}
+            onMarkRead={onMarkNotificationRead}
+            onSnooze1Day={onSnoozeNotification}
+            onOpenSettings={onOpenNotificationSettings}
+          />
+        )}
+
       {/* 2. EARLY WARNING / DEFICIT BANNER IF AT RISK */}
       {metrics.status !== 'AMAN' && (
         <div className={`rounded-2xl p-4 border transition-all ${
-          metrics.status === 'KRITIS' 
+          (metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') 
             ? 'bg-rose-50 border-rose-200 text-rose-950' 
             : 'bg-amber-50 border-amber-200 text-amber-950'
         }`}>
           <div className="flex items-start gap-3">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-              metrics.status === 'KRITIS' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
+              (metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
             }`}>
               <AlertTriangle className="w-4 h-4" />
             </div>
@@ -268,7 +303,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-1">
                 <h3 className="text-xs font-bold uppercase tracking-wider">
-                  {metrics.status === 'KRITIS' ? t.warningDeficitTitle : t.warningCautionTitle}
+                  {(metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') ? t.warningDeficitTitle : t.warningCautionTitle}
                 </h3>
               </div>
 
@@ -280,7 +315,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                 <button
                   onClick={onGoToRencana}
                   className={`text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors ${
-                    metrics.status === 'KRITIS'
+                    (metrics.status === 'KRITIS' || metrics.status === 'DEFISIT')
                       ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
                       : 'bg-amber-600 hover:bg-amber-700 text-white'
                   }`}
@@ -297,8 +332,8 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                 </button>
               </div>
 
-              {/* Subtle Pusat Bantuan Sosial Card (only shown when status is KRITIS) */}
-              {metrics.status === 'KRITIS' && onOpenBansos && (
+              {/* Subtle Pusat Bantuan Sosial Card (only shown when status is DEFISIT or KRITIS) */}
+              {(metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') && onOpenBansos && (
                 <div className="mt-3.5 pt-3 border-t border-rose-200/80">
                   <div className="p-3 rounded-xl bg-white/90 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="min-w-0">
@@ -316,12 +351,22 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
                       </span>
                     </div>
 
-                    <button
-                      onClick={onOpenBansos}
-                      className="shrink-0 py-1.5 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs transition-colors shadow-2xs text-center"
-                    >
-                      {t.bansosReferralBtn}
-                    </button>
+                    <div className="flex flex-wrap gap-1.5 shrink-0">
+                      {onOpenSocialHub && (
+                        <button
+                          onClick={onOpenSocialHub}
+                          className="py-1.5 px-3 rounded-lg bg-[#0F382A] hover:bg-[#174D3A] text-[#F9F3DC] font-bold text-xs transition-colors shadow-2xs text-center"
+                        >
+                          Smart Social Hub
+                        </button>
+                      )}
+                      <button
+                        onClick={onOpenBansos}
+                        className="py-1.5 px-3 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs transition-colors shadow-2xs text-center"
+                      >
+                        {t.bansosReferralBtn}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -330,7 +375,7 @@ export const BerandaTab: React.FC<BerandaTabProps> = ({
         </div>
       )}
 
-      {/* CukupAI Pro Contextual & Dismissible Offer */}
+      {/* CUKUP Pro Contextual & Dismissible Offer */}
       <CukupAiProCard
         metrics={metrics}
         onOpenProModal={onOpenProModal || (() => {})}

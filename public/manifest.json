@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "CUKUP — Jaga Uang. Jaga Keluarga.",
+  "short_name": "CUKUP",
+  "description": "Platform kecerdasan keuangan keluarga: mengelola pengeluaran, mengantisipasi kekurangan uang, dan menemukan peluang realistis.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F5F0",
+  "theme_color": "#1F3A2B",
+  "categories": ["finance", "lifestyle", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

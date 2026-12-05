@@ -1,9 +1,8 @@
 import React from 'react';
-import { ShieldCheck, RefreshCw, FileJson, Building2, Crown } from 'lucide-react';
+import { ShieldCheck, RefreshCw, FileJson, Building2, Crown, Bell } from 'lucide-react';
 import { CashflowMetrics } from '../utils/calculations';
 import { Language } from '../types';
 import { getTranslation } from '../utils/i18n';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   metrics: CashflowMetrics;
@@ -14,6 +13,8 @@ interface HeaderProps {
   onOpenBackup: () => void;
   onOpenBansos?: () => void;
   onOpenProModal?: () => void;
+  unreadNotifCount?: number;
+  onOpenNotifications?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,6 +26,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenBackup,
   onOpenBansos,
   onOpenProModal,
+  unreadNotifCount = 0,
+  onOpenNotifications,
 }) => {
   const t = getTranslation(lang);
 
@@ -53,12 +56,26 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right Action Tools: PWA Install, Language Switcher, Bansos Help, Backup, and Demo Toggle */}
+        {/* Right Action Tools: Notifications, Language Switcher, Bansos Help, Backup, and Demo Toggle */}
         <div className="flex items-center gap-1.5">
-          {/* PWA Mobile App Install Button */}
-          <PWAInstallButton lang={lang} variant="header" />
+          {/* Adaptive Notification Inbox & Settings */}
+          {onOpenNotifications && (
+            <button
+              onClick={onOpenNotifications}
+              title={t.notifBellTooltip}
+              aria-label={t.notifBellTooltip}
+              className="relative w-8 h-8 rounded-lg bg-[#144734] hover:bg-[#1A573F] text-[#F9F3DC] border border-[#2B7A58] flex items-center justify-center transition-all active:scale-95 shadow-2xs"
+            >
+              <Bell className="w-3.5 h-3.5 text-[#C59B27]" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center border border-[#0F382A]">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+          )}
 
-          {/* CukupAI Pro Prototype Access */}
+          {/* CUKUP Pro Prototype Access */}
           {onOpenProModal && (
             <button
               onClick={onOpenProModal}

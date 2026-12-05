@@ -68,10 +68,10 @@ test('1. Status-based visibility: Trigger is shown only when status is KRITIS', 
     'Pusat Bantuan Sosial card must NOT be displayed in early warning for AMAN status'
   );
 
-  // Test Case 1C: Status is PERLU_WASPADA (caution)
+  // Test Case 1C: Status is PERLU_WASPADA (caution: daily variable spending exceeds safe daily spending)
   const metricsWaspada = calculateCashflowMetrics(
-    [{ id: 'tx-exp', type: 'expense', amount: 50000, category: 'Makanan', description: 'Belanja harian kecil', date: '2026-10-05' }],
-    [{ id: 'b-1', title: 'Tagihan', amount: 300000, dueDate: '2026-10-28', category: 'Tagihan', isPaid: false }],
+    [{ id: 'tx-exp', type: 'expense', amount: 250000, category: 'Makanan', description: 'Belanja harian tinggi', date: '2026-10-05' }],
+    [{ id: 'b-1', title: 'Tagihan', amount: 200000, dueDate: '2026-10-28', category: 'Tagihan', isPaid: false }],
     { amount: 500000, effectiveDate: '2026-10-01' },
     { asOfDate: '2026-10-15', reportingPeriod: '2026-10' }
   );
@@ -136,7 +136,7 @@ test('4. Security & Privacy: Never collect or transmit NIK / Identity documents'
     if (/\b\d{16}\b/.test(input)) {
       return {
         allowed: false,
-        message: 'Demi privasi dan keamanan Anda, jangan masukkan Nomor Induk Kependudukan (NIK) ke dalam CukupAI.',
+        message: 'Demi privasi dan keamanan Anda, jangan masukkan Nomor Induk Kependudukan (NIK) ke dalam CUKUP.',
       };
     }
     return { allowed: true };
