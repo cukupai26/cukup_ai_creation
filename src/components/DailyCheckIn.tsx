@@ -82,19 +82,19 @@ export const DailyCheckIn: React.FC<DailyCheckInProps> = ({
         <button
           onClick={onTriggerDeficitMode}
           className={`p-2.5 rounded-xl border text-left transition-colors flex items-center gap-2 group ${
-            (metrics.status === 'KRITIS' || metrics.status === 'DEFISIT')
+            metrics.status === 'KRITIS'
               ? 'bg-rose-50 hover:bg-rose-100/80 border-rose-300 text-rose-900'
               : 'bg-[#FAF9F5] hover:bg-[#F2EFE8] border-[#E3DDD0] text-[#192A24]'
           }`}
         >
           <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-            (metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-800'
+            metrics.status === 'KRITIS' ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-800'
           }`}>
             <AlertOctagon className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <span className="block text-xs font-semibold truncate">
-              {(metrics.status === 'KRITIS' || metrics.status === 'DEFISIT') ? t.checkInShortfallKritis : t.checkInShortfall}
+              {metrics.status === 'KRITIS' ? t.checkInShortfallKritis : t.checkInShortfall}
             </span>
             <span className="block text-[10px] opacity-75 truncate">
               {t.checkInShortfallDesc}

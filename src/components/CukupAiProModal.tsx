@@ -8,9 +8,7 @@ import {
   Info, 
   Clock, 
   HeartHandshake,
-  CheckCircle2,
-  Zap,
-  Briefcase
+  CheckCircle2
 } from 'lucide-react';
 import { Language } from '../types';
 import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../utils/storage';
@@ -119,7 +117,7 @@ export const CukupAiProModal: React.FC<CukupAiProModalProps> = ({
               </div>
             </div>
 
-            {/* Features included in Pro */}
+            {/* Features genuinely verified */}
             <div className="space-y-2 pt-1 text-xs">
               <span className="font-bold text-[#0F382A] block text-[11px] uppercase tracking-wider">
                 {t.proIncludedFeatures}
@@ -127,36 +125,12 @@ export const CukupAiProModal: React.FC<CukupAiProModalProps> = ({
 
               <div className="flex items-start gap-2.5 p-2 rounded-xl bg-[#FAF9F5] border border-[#EAE5D8]">
                 <div className="w-5 h-5 rounded-md bg-[#0F382A] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Zap className="w-3 h-3 text-[#C59B27]" />
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-[#192A24] block leading-snug">{t.proFeatureNaturalTitle}</strong>
-                  <span className="text-[11px] text-[#63766D] leading-relaxed block mt-0.5">
-                    {t.proFeatureNaturalDesc}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 p-2 rounded-xl bg-[#FAF9F5] border border-[#EAE5D8]">
-                <div className="w-5 h-5 rounded-md bg-[#0F382A] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <Camera className="w-3 h-3 text-[#C59B27]" />
                 </div>
-                <div className="min-w-0">
-                  <strong className="text-[#192A24] block leading-snug">{t.proFeatureOcrTitle}</strong>
-                  <span className="text-[11px] text-[#63766D] leading-relaxed block mt-0.5">
+                <div>
+                  <strong className="text-[#192A24] block">{t.proFeatureOcrTitle}</strong>
+                  <span className="text-[11px] text-[#63766D]">
                     {t.proFeatureOcrDesc}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 p-2 rounded-xl bg-[#FAF9F5] border border-[#EAE5D8]">
-                <div className="w-5 h-5 rounded-md bg-[#0F382A] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Briefcase className="w-3 h-3 text-[#C59B27]" />
-                </div>
-                <div className="min-w-0">
-                  <strong className="text-[#192A24] block leading-snug">{t.proFeatureGuidanceTitle}</strong>
-                  <span className="text-[11px] text-[#63766D] leading-relaxed block mt-0.5">
-                    {t.proFeatureGuidanceDesc}
                   </span>
                 </div>
               </div>
@@ -165,10 +139,10 @@ export const CukupAiProModal: React.FC<CukupAiProModalProps> = ({
                 <div className="w-5 h-5 rounded-md bg-[#0F382A] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <Sparkles className="w-3 h-3 text-[#C59B27]" />
                 </div>
-                <div className="min-w-0">
-                  <strong className="text-[#192A24] block leading-snug">{t.proFeatureConsultTitle}</strong>
-                  <span className="text-[11px] text-[#63766D] leading-relaxed block mt-0.5">
-                    {t.proFeatureConsultDesc}
+                <div>
+                  <strong className="text-[#192A24] block">{t.proFeatureGuidanceTitle}</strong>
+                  <span className="text-[11px] text-[#63766D]">
+                    {t.proFeatureGuidanceDesc}
                   </span>
                 </div>
               </div>
@@ -177,9 +151,9 @@ export const CukupAiProModal: React.FC<CukupAiProModalProps> = ({
                 <div className="w-5 h-5 rounded-md bg-[#0F382A] text-white flex items-center justify-center shrink-0 mt-0.5">
                   <ShieldCheck className="w-3 h-3 text-[#C59B27]" />
                 </div>
-                <div className="min-w-0">
-                  <strong className="text-[#192A24] block leading-snug">{t.proFeatureNoAdsTitle}</strong>
-                  <span className="text-[11px] text-[#63766D] leading-relaxed block mt-0.5">
+                <div>
+                  <strong className="text-[#192A24] block">{t.proFeatureNoAdsTitle}</strong>
+                  <span className="text-[11px] text-[#63766D]">
                     {t.proFeatureNoAdsDesc}
                   </span>
                 </div>

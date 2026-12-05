@@ -163,7 +163,7 @@ test.describe('AI Agent Verification Suite', { concurrency: 1 }, () => {
     console.log('Sample output snippet:', data.reply.slice(0, 180) + '...\n');
   });
 
-  test('AI Agent - Multi-Turn Conversation Memory', { timeout: 120000 }, async () => {
+  test('AI Agent - Multi-Turn Conversation Memory', { timeout: 60000 }, async () => {
     const conversation = [
       { role: 'user', content: 'Saya punya usaha parfum kecil.' },
       { role: 'model', content: 'Bagus sekali! Parfum apa yang Anda jual dan berapa kisaran harganya?' },

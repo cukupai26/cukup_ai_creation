@@ -32,7 +32,7 @@ export const CukupAiProCard: React.FC<CukupAiProCardProps> = ({
   if (isDismissed) return null;
 
   // Contextual messaging based on REAL calculated status
-  const isStruggling = metrics.status === 'KRITIS' || metrics.status === 'DEFISIT' || metrics.status === 'PERLU_WASPADA';
+  const isStruggling = metrics.status === 'KRITIS' || metrics.status === 'PERLU_WASPADA';
 
   // If status is AMAN, render a subtle non-intrusive card only if not dismissed
   if (!isStruggling) {

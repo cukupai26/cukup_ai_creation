@@ -35,7 +35,6 @@ import {
   NEED_TYPE_OPTIONS,
   findVerifiedBansosOffice,
 } from '../data/verifiedBansosDirectory';
-import { safeFetchJson } from '../utils/api';
 
 interface BansosModalProps {
   isOpen: boolean;
@@ -142,8 +141,8 @@ export const BansosModal: React.FC<BansosModalProps> = ({
     if (/\b\d{16}\b/.test(q)) {
       setAiError(
         isEn
-          ? 'For your safety and privacy, never enter your 16-digit National Identity Number (NIK) or personal documents into CUKUP. Use the official Ministry portal to check your status.'
-          : 'Demi keselamatan privasi Anda, jangan masukkan Nomor Induk Kependudukan (NIK) atau dokumen pribadi ke dalam CUKUP. Gunakan portal resmi Kemensos untuk pengecekan data diri.'
+          ? 'For your safety and privacy, never enter your 16-digit National Identity Number (NIK) or personal documents into CukupAI. Use the official Ministry portal to check your status.'
+          : 'Demi keselamatan privasi Anda, jangan masukkan Nomor Induk Kependudukan (NIK) atau dokumen pribadi ke dalam CukupAI. Gunakan portal resmi Kemensos untuk pengecekan data diri.'
       );
       return;
     }
@@ -152,19 +151,21 @@ export const BansosModal: React.FC<BansosModalProps> = ({
     setAiError(null);
 
     try {
-      const data = await safeFetchJson<BansosSearchResponse>(
-        '/api/ai/bansos-search',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: q,
-            province: selectedProvince,
-            language: lang,
-          }),
-        },
-        isEn ? 'Guidance service unavailable' : 'Layanan panduan sedang tidak tersedia'
-      );
+      const res = await fetch('/api/ai/bansos-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: q,
+          province: selectedProvince,
+          language: lang,
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error(isEn ? 'Guidance service unavailable' : 'Layanan panduan sedang tidak tersedia');
+      }
+
+      const data = await res.json();
       setAiResult(data);
     } catch {
       setAiError(
@@ -259,8 +260,8 @@ export const BansosModal: React.FC<BansosModalProps> = ({
             <span className="text-[11px] leading-tight truncate">
               <strong>{isEn ? 'Anti-Fraud Notice:' : 'Waspada Penipuan:'}</strong>{' '}
               {isEn 
-                ? 'Official social assistance registration is completely free of charge and requires no OTP codes. CUKUP is not a government portal and never requests your NIK.'
-                : 'Pendaftaran bansos resmi bebas biaya & tanpa OTP. CUKUP bukan situs pemerintah & tidak meminta NIK.'}
+                ? 'Official social assistance registration is completely free of charge and requires no OTP codes. CukupAI is not a government portal and never requests your NIK.'
+                : 'Pendaftaran bansos resmi bebas biaya & tanpa OTP. CukupAI bukan situs pemerintah & tidak meminta NIK.'}
             </span>
           </div>
           <span className="hidden sm:inline-block text-[10px] px-2 py-0.5 rounded bg-amber-200/60 text-amber-900 font-semibold shrink-0">
@@ -512,8 +513,8 @@ export const BansosModal: React.FC<BansosModalProps> = ({
                   </a>
                   <p className="text-[10px] text-[#557567] text-center mt-2">
                     {isEn 
-                      ? 'Link opens securely in a new browser tab without closing CUKUP.'
-                      : 'Tautan akan membuka tab baru secara aman di browser Anda tanpa menutup panduan CUKUP.'}
+                      ? 'Link opens securely in a new browser tab without closing CukupAI.'
+                      : 'Tautan akan membuka tab baru secara aman di browser Anda tanpa menutup panduan CukupAI.'}
                   </p>
                 </div>
               </div>
@@ -588,8 +589,8 @@ export const BansosModal: React.FC<BansosModalProps> = ({
                 </div>
                 <p className="leading-relaxed">
                   {isEn
-                    ? 'CUKUP is not connected to government internal database servers and has no authority to approve beneficiaries. Final eligibility and disbursement decisions remain strictly with responsible government agencies.'
-                    : 'CUKUP tidak terhubung ke server database pemerintah dan tidak berwenang memutuskan kelayakan penerima. Semua ketetapan dan pencairan bansos adalah hak mutlak instansi pemerintah berwenang.'}
+                    ? 'CukupAI is not connected to government internal database servers and has no authority to approve beneficiaries. Final eligibility and disbursement decisions remain strictly with responsible government agencies.'
+                    : 'CukupAI tidak terhubung ke server database pemerintah dan tidak berwenang memutuskan kelayakan penerima. Semua ketetapan dan pencairan bansos adalah hak mutlak instansi pemerintah berwenang.'}
                 </p>
               </div>
             </div>
@@ -669,8 +670,8 @@ export const BansosModal: React.FC<BansosModalProps> = ({
 
               <div className="p-3 rounded-xl bg-[#FAF9F5] border border-[#DDD6C5] text-[10px] text-[#71847A] italic leading-tight">
                 {isEn 
-                  ? '*Policy Notice: Assistance amounts and allocation quotas may change per APBN/APBD regulations and official Ministry directives. CUKUP does not claim definitive benefit amounts.'
-                  : '*Catatan Kebijakan: Besaran bantuan dan kuota alokasi dapat berubah sewaktu-waktu sesuai ketentuan APBN/APBD dan arahan resmi Kementerian terkait. CUKUP tidak mengklaim kepastian nominal bantuan.'}
+                  ? '*Policy Notice: Assistance amounts and allocation quotas may change per APBN/APBD regulations and official Ministry directives. CukupAI does not claim definitive benefit amounts.'
+                  : '*Catatan Kebijakan: Besaran bantuan dan kuota alokasi dapat berubah sewaktu-waktu sesuai ketentuan APBN/APBD dan arahan resmi Kementerian terkait. CukupAI tidak mengklaim kepastian nominal bantuan.'}
               </div>
             </div>
           )}
@@ -869,12 +870,12 @@ export const BansosModal: React.FC<BansosModalProps> = ({
               <div className="p-3.5 rounded-2xl bg-[#FAF6EA] border border-[#EADBBD] text-xs text-[#6B5A24] space-y-1.5">
                 <div className="flex items-center gap-1.5 font-bold text-[#574619]">
                   <Lock className="w-4 h-4 text-[#A88219] shrink-0" />
-                  <span>{isEn ? 'Privacy Guarantee & No-Document-Upload Policy on CUKUP' : 'Jaminan Privasi & Larangan Unggah Dokumen di CUKUP'}</span>
+                  <span>{isEn ? 'Privacy Guarantee & No-Document-Upload Policy on CukupAI' : 'Jaminan Privasi & Larangan Unggah Dokumen di CukupAI'}</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-[#6D5D28]">
                   {isEn
-                    ? 'CUKUP does NOT support uploading photos of KTP, KK, or private documents, and will never ask for bank account PINs or OTP codes. Present physical documents only to authorized caseworkers in official government offices.'
-                    : 'CUKUP tidak menyediakan fitur pengunggahan foto KTP/KK/dokumen dan tidak pernah meminta nomor rekening, PIN, atau kode OTP Anda. Tunjukkan dokumen fisik asli hanya langsung kepada petugas resmi di Kantor Desa/Kelurahan atau Dinas Sosial.'}
+                    ? 'CukupAI does NOT support uploading photos of KTP, KK, or private documents, and will never ask for bank account PINs or OTP codes. Present physical documents only to authorized caseworkers in official government offices.'
+                    : 'CukupAI tidak menyediakan fitur pengunggahan foto KTP/KK/dokumen dan tidak pernah meminta nomor rekening, PIN, atau kode OTP Anda. Tunjukkan dokumen fisik asli hanya langsung kepada petugas resmi di Kantor Desa/Kelurahan atau Dinas Sosial.'}
                 </p>
               </div>
             </div>
@@ -1031,7 +1032,7 @@ export const BansosModal: React.FC<BansosModalProps> = ({
                   </div>
                   <p className="text-xs leading-relaxed text-[#59441D]">
                     {isEn 
-                      ? `Local Social Affairs office details for region "${selectedProvince}${selectedRegency ? ' - ' + selectedRegency : ''}" are not yet verified in CUKUP's directory. For verified local guidance, please visit your local Village/Ward Office or call the official toll-free Kemensos hotline at 171.`
+                      ? `Local Social Affairs office details for region "${selectedProvince}${selectedRegency ? ' - ' + selectedRegency : ''}" are not yet verified in CukupAI's directory. For verified local guidance, please visit your local Village/Ward Office or call the official toll-free Kemensos hotline at 171.`
                       : directoryLookup.guidanceMessage}
                   </p>
                   <div className="p-3 rounded-xl bg-white border border-[#E9D8B4] text-xs space-y-1.5">

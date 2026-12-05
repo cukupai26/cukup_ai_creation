@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   X, 
   Sparkles, 
@@ -12,18 +12,12 @@ import {
 import { 
   Transaction, 
   TransactionType, 
+  IncomeCategory, 
+  ExpenseCategory,
   Language 
 } from '../types';
 import { formatIDR } from '../utils/calculations';
 import { getTranslation } from '../utils/i18n';
-import {
-  AI_TRANSACTION_PARSE_TIMEOUT_MS,
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
-  ParsedAiTransaction,
-  getTransactionParseErrorMessage,
-  parseNaturalTransactionWithTimeout,
-} from '../utils/transactionParser';
 
 interface RecordTransactionModalProps {
   isOpen: boolean;
@@ -32,6 +26,15 @@ interface RecordTransactionModalProps {
   initialType?: TransactionType;
   lang?: Language;
 }
+
+const INCOME_CATEGORIES: IncomeCategory[] = [
+  'Gaji', 'Usaha', 'Freelance', 'Bonus', 'Komisi', 'Lainnya'
+];
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'Makanan', 'Rumah tangga', 'Listrik', 'Air', 'Pendidikan', 
+  'Transportasi', 'Kesehatan', 'Tagihan', 'Belanja', 'Hiburan', 'Lainnya'
+];
 
 export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   isOpen,
@@ -45,11 +48,17 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   const [naturalText, setNaturalText] = useState('');
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const activeRequestIdRef = useRef(0);
 
   // Editable parsed fields
-  const [parsedTx, setParsedTx] = useState<ParsedAiTransaction | null>(null);
+  const [parsedTx, setParsedTx] = useState<{
+    type: TransactionType;
+    amount: number;
+    category: string;
+    description: string;
+    date: string;
+    confidence: number;
+    note?: string;
+  } | null>(null);
 
   // Manual form state
   const [manualType, setManualType] = useState<TransactionType>(initialType);
@@ -60,56 +69,39 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   const [manualDesc, setManualDesc] = useState('');
   const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      activeRequestIdRef.current += 1;
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
-      setIsParsing(false);
-    }
-    return () => {
-      activeRequestIdRef.current += 1;
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
-    };
-  }, [isOpen]);
-
   if (!isOpen) return null;
 
   const handleParse = async () => {
-    if (isParsing || !naturalText.trim()) return;
-
-    const requestId = ++activeRequestIdRef.current;
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
+    if (!naturalText.trim()) return;
     setIsParsing(true);
     setParseError(null);
 
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
-      const validated = await parseNaturalTransactionWithTimeout({
-        text: naturalText,
-        currentDate: todayStr,
-        language: lang,
-        controller,
-        timeoutMs: AI_TRANSACTION_PARSE_TIMEOUT_MS,
+      const res = await fetch('/api/ai/parse-transaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: naturalText,
+          currentDate: new Date().toISOString().split('T')[0],
+          language: lang,
+        }),
       });
 
-      if (requestId !== activeRequestIdRef.current) return;
-      setParsedTx(validated);
-    } catch {
-      if (requestId !== activeRequestIdRef.current) return;
-      setParsedTx(null);
-      setParseError(getTransactionParseErrorMessage(lang));
+      if (!res.ok) throw new Error(lang === 'en' ? 'Failed to parse input' : 'Gagal memproses kalimat');
+      const data = await res.json();
+      setParsedTx({
+        type: data.type || 'expense',
+        amount: Number(data.amount) || 0,
+        category: data.category || (data.type === 'income' ? 'Lainnya' : 'Makanan'),
+        description: data.description || naturalText.trim(),
+        date: data.date || new Date().toISOString().split('T')[0],
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0.9,
+        note: data.note,
+      });
+    } catch (err: any) {
+      setParseError(err.message || (lang === 'en' ? 'Error processing transaction' : 'Terjadi kesalahan saat memproses'));
     } finally {
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-      }
-      if (requestId === activeRequestIdRef.current) {
-        setIsParsing(false);
-      }
+      setIsParsing(false);
     }
   };
 
@@ -119,7 +111,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
       type: parsedTx.type,
       amount: parsedTx.amount,
       category: parsedTx.category,
-      description: parsedTx.description || 'Transaksi CUKUP',
+      description: parsedTx.description || 'Transaksi CukupAI',
       date: parsedTx.date,
     });
     resetAndClose();
@@ -141,10 +133,6 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
   };
 
   const resetAndClose = () => {
-    activeRequestIdRef.current += 1;
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    setIsParsing(false);
     setNaturalText('');
     setParsedTx(null);
     setManualAmount('');
@@ -261,11 +249,8 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
               </div>
 
               {parseError && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{parseError}</span>
                 </div>
               )}
@@ -286,7 +271,7 @@ export const RecordTransactionModal: React.FC<RecordTransactionModalProps> = ({
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4 text-[#C59B27]" />
-                      <span>{lang === 'en' ? 'Translate with CUKUP' : 'Terjemahkan dengan CUKUP'}</span>
+                      <span>{lang === 'en' ? 'Translate with CukupAI' : 'Terjemahkan dengan CukupAI'}</span>
                     </>
                   )}
                 </button>

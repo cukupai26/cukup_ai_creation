@@ -19,7 +19,6 @@ import {
   Language 
 } from '../types';
 import { getTranslation, formatI18n } from '../utils/i18n';
-import { safeFetchJson } from '../utils/api';
 
 interface RencanaTabProps {
   metrics: CashflowMetrics;
@@ -31,8 +30,6 @@ interface RencanaTabProps {
   onDeleteUpcomingExpense: (id: string) => void;
   onGoToPeluang: () => void;
   onOpenBansos?: () => void;
-  onOpenSocialHub?: () => void;
-  onRecoveryActivity?: () => void;
   lang: Language;
 }
 
@@ -46,8 +43,6 @@ export const RencanaTab: React.FC<RencanaTabProps> = ({
   onDeleteUpcomingExpense,
   onGoToPeluang,
   onOpenBansos,
-  onOpenSocialHub,
-  onRecoveryActivity,
   lang,
 }) => {
   const t = getTranslation(lang);
@@ -75,24 +70,22 @@ export const RencanaTab: React.FC<RencanaTabProps> = ({
     const target = parseInt(deficitTargetInput.replace(/[^0-9]/g, ''), 10) || defaultDeficitTarget;
 
     try {
-      const data = await safeFetchJson<DeficitPlan>(
-        '/api/ai/generate-deficit-plan',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            deficitAmount: target,
-            remainingDays: metrics.remainingDays,
-            currentBalance: metrics.currentBalance,
-            profile,
-            recentExpenses: transactions.filter(t => t.type === 'expense').slice(-5),
-            language: lang,
-          }),
-        },
-        lang === 'en' ? 'Failed to generate deficit plan' : 'Gagal merancang rencana penutupan defisit'
-      );
+      const res = await fetch('/api/ai/generate-deficit-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deficitAmount: target,
+          remainingDays: metrics.remainingDays,
+          currentBalance: metrics.currentBalance,
+          profile,
+          recentExpenses: transactions.filter(t => t.type === 'expense').slice(-5),
+          language: lang,
+        }),
+      });
+
+      if (!res.ok) throw new Error(lang === 'en' ? 'Failed to generate deficit plan' : 'Gagal merancang rencana penutupan defisit');
+      const data = await res.json();
       setDeficitPlan(data);
-      onRecoveryActivity?.();
     } catch (err: any) {
       setPlanError(err.message || (lang === 'en' ? 'System error occurred' : 'Terjadi kesalahan sistem'));
     } finally {
@@ -551,22 +544,12 @@ export const RencanaTab: React.FC<RencanaTabProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenSocialHub && (
-              <button
-                onClick={onOpenSocialHub}
-                className="text-xs font-bold py-1.5 px-3 rounded-lg bg-[#0F382A] hover:bg-[#174D3A] text-[#F9F3DC] transition-colors"
-              >
-                Social Hub
-              </button>
-            )}
-            <button
-              onClick={onOpenBansos}
-              className="text-xs font-bold py-1.5 px-3 rounded-lg bg-[#FAF9F5] hover:bg-[#EBF3ED] text-[#0F382A] border border-[#C5DEC9] transition-colors"
-            >
-              {t.bansosCardBtn}
-            </button>
-          </div>
+          <button
+            onClick={onOpenBansos}
+            className="shrink-0 text-xs font-bold py-1.5 px-3 rounded-lg bg-[#FAF9F5] hover:bg-[#EBF3ED] text-[#0F382A] border border-[#C5DEC9] transition-colors"
+          >
+            {t.bansosCardBtn}
+          </button>
         </div>
       )}
     </div>

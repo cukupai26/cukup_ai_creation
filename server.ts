@@ -1,49 +1,59 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
+import fs from 'fs';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
-import { FounderMonitoringEngine } from './server/monitoringEngine';
-import { createMonitoringRouter } from './server/monitoringRoutes';
+import { GoogleGenAI, Type } from '@google/genai';
 
 dotenv.config();
 
-function resolveServerPort(): number {
-  const portArgIdx = process.argv.indexOf('--port');
-  if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
-    const cliPort = Number(process.argv[portArgIdx + 1]);
-    if (Number.isFinite(cliPort) && cliPort > 0) return cliPort;
+function resolvePort(): number {
+  const args = process.argv.slice(2);
+  const portIdx = args.findIndex((arg) => arg === '--port' || arg === '-p');
+  if (portIdx !== -1 && args[portIdx + 1]) {
+    const val = Number(args[portIdx + 1]);
+    if (!isNaN(val) && val > 0) return val;
   }
-  const eqArg = process.argv.find((arg) => arg.startsWith('--port='));
-  if (eqArg) {
-    const cliPort = Number(eqArg.split('=')[1]);
-    if (Number.isFinite(cliPort) && cliPort > 0) return cliPort;
+
+  // Inside AI Studio internal container, Nginx reverse proxy handles external traffic
+  // and proxies to the app server on DEFAULT_APP_PORT (3000).
+  if (process.env.DEFAULT_APP_PORT) {
+    return Number(process.env.DEFAULT_APP_PORT);
   }
-  if (process.env.NODE_ENV === 'production') {
-    return Number(process.env.PORT) || 3000;
+  if (process.env.APP_PORT) {
+    return Number(process.env.APP_PORT);
   }
+
+  // When deployed standalone to Google Cloud Run, Cloud Run injects PORT (e.g. 8080)
+  if (process.env.PORT) {
+    return Number(process.env.PORT);
+  }
+
   return 3000;
 }
 
-const app = express();
-const PORT = resolveServerPort();
-const monitoringEngine = new FounderMonitoringEngine();
+function resolveHost(): string {
+  const args = process.argv.slice(2);
+  const hostIdx = args.findIndex((arg) => arg === '--host' || arg === '-h');
+  if (hostIdx !== -1 && args[hostIdx + 1]) {
+    return args[hostIdx + 1];
+  }
+  return '0.0.0.0';
+}
 
+const PORT = resolvePort();
+const HOST = resolveHost();
+
+const app = express();
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
-// Track non-PII API route latency & health metrics
-app.use('/api', (req, res, next) => {
-  const startedAt = Date.now();
-  res.on('finish', () => {
-    if (!req.path.startsWith('/founder/') && !req.path.startsWith('/monitoring/')) {
-      monitoringEngine.recordBackendLatency(Date.now() - startedAt);
-    }
-  });
-  next();
-});
-
 const apiKey = process.env.GEMINI_API_KEY || '';
+const metaApiKey = process.env.META_API_KEY || process.env.LLM_API_KEY || '';
+const metaApiBaseUrl = process.env.META_API_BASE_URL || 'https://api.llama-api.com';
+const metaModel = process.env.META_MODEL || 'llama3.3-70b';
+const hasAiProvider = Boolean(apiKey || metaApiKey);
+
 const ai = new GoogleGenAI({
   apiKey: apiKey,
   httpOptions: {
@@ -53,157 +63,131 @@ const ai = new GoogleGenAI({
   },
 });
 
-const GEMINI_TIMEOUT_MS = 12000;
+// Meta / LLaMA API client using standard OpenAI-compatible completions
+async function callMetaLlama(options: {
+  prompt: string;
+  systemInstruction?: string;
+  responseMimeType?: string;
+  temperature?: number;
+}): Promise<string> {
+  if (!metaApiKey) {
+    throw new Error('Meta API key is not configured');
+  }
 
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string,
-  signal?: AbortSignal
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error(`${label} aborted`));
-      return;
-    }
+  const endpoint = `${metaApiBaseUrl.replace(/\/+$/, '')}/v1/chat/completions`;
+  const messages: Array<{ role: string; content: string }> = [];
 
-    let settled = false;
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(new Error(`${label} aborted`));
-    };
+  if (options.systemInstruction) {
+    messages.push({ role: 'system', content: options.systemInstruction });
+  }
+  messages.push({ role: 'user', content: options.prompt });
 
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      reject(new Error(`${label} timed out after ${ms}ms`));
-    }, ms);
+  const body: any = {
+    model: metaModel,
+    messages,
+    temperature: typeof options.temperature === 'number' ? options.temperature : 0.3,
+  };
 
-    signal?.addEventListener('abort', onAbort, { once: true });
+  if (options.responseMimeType === 'application/json') {
+    body.response_format = { type: 'json_object' };
+  }
 
-    promise.then(
-      (val) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        resolve(val);
-      },
-      (err) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      }
-    );
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${metaApiKey}`,
+    },
+    body: JSON.stringify(body),
   });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Meta API HTTP ${response.status}: ${errText}`);
+  }
+
+  const data = (await response.json()) as any;
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('Empty response from Meta API');
+  }
+  return content;
 }
 
-// Resilient caller with multi-model fallback across active Gemini models (gemini-4-hydrogen, gemini-3.1-flash-lite)
+// Resilient caller with multi-model fallback across Gemini and Meta LLaMA
 async function callGeminiContent(options: {
   contents: any;
   systemInstruction?: string;
   responseMimeType?: string;
   responseSchema?: any;
   temperature?: number;
-  abortSignal?: AbortSignal;
-  timeoutMs?: number;
-  endpoint?: string;
 }) {
-  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
-  const totalBudgetMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
-  const deadline = Date.now() + totalBudgetMs;
-  const overallStart = Date.now();
-  const endpointLabel = options.endpoint || 'gemini_generate';
+  const candidateModels = ['gemini-3.8-flash', 'gemini-3.1-flash-lite'];
   let lastError: any = null;
 
-  for (const model of candidateModels) {
-    if (options.abortSignal?.aborted) {
-      throw new Error('Request aborted');
-    }
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) {
-      throw lastError || new Error(`Gemini timed out after ${totalBudgetMs}ms`);
-    }
+  if (apiKey) {
+    for (const model of candidateModels) {
+      try {
+        const config: any = {};
+        if (options.systemInstruction) config.systemInstruction = options.systemInstruction;
+        if (typeof options.temperature === 'number') config.temperature = options.temperature;
+        if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
+        if (options.responseSchema) config.responseSchema = options.responseSchema;
 
-    const attemptController = new AbortController();
-    const forwardAbort = () => attemptController.abort(options.abortSignal?.reason);
-    options.abortSignal?.addEventListener('abort', forwardAbort, { once: true });
+        const response = await ai.models.generateContent({
+          model,
+          contents: options.contents,
+          config: Object.keys(config).length > 0 ? config : undefined,
+        });
 
-    try {
-      const config: any = {
-        abortSignal: attemptController.signal,
-      };
-      if (options.systemInstruction) config.systemInstruction = options.systemInstruction;
-      if (model === 'gemini-4-hydrogen') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      } else if (typeof options.temperature === 'number') {
-        config.temperature = options.temperature;
+        return response;
+      } catch (err: any) {
+        lastError = err;
+        const isQuotaOrRateLimit =
+          err?.status === 'RESOURCE_EXHAUSTED' ||
+          err?.code === 429 ||
+          (typeof err?.message === 'string' &&
+            (err.message.includes('429') || err.message.includes('quota') || err.message.includes('RESOURCE_EXHAUSTED')));
+
+        if (isQuotaOrRateLimit) {
+          console.info(`[CukupAI Engine] Free-tier limit reached for ${model}, attempting next model...`);
+        } else {
+          console.info(`[CukupAI Engine] Note: Model ${model} unavailable, trying next model...`);
+        }
       }
-      if (options.responseMimeType) config.responseMimeType = options.responseMimeType;
-      if (options.responseSchema) config.responseSchema = options.responseSchema;
-
-      const attemptPromise = ai.models.generateContent({
-        model,
-        contents: options.contents,
-        config,
-      });
-
-      const response = await withTimeout(
-        attemptPromise,
-        remainingMs,
-        `Gemini (${model})`,
-        attemptController.signal
-      );
-
-      const usage = (response as any)?.usageMetadata;
-      monitoringEngine.recordAiRequest({
-        endpoint: endpointLabel,
-        model,
-        success: true,
-        fallback: model !== candidateModels[0],
-        inputTokens: Number(usage?.promptTokenCount) || 0,
-        outputTokens: Number(usage?.candidatesTokenCount) || 0,
-        latencyMs: Date.now() - overallStart,
-      });
-
-      return response;
-    } catch (err: any) {
-      attemptController.abort();
-      lastError = err;
-      if (options.abortSignal?.aborted || Date.now() >= deadline) {
-        break;
-      }
-      const isQuotaOrRateLimit =
-        err?.status === 'RESOURCE_EXHAUSTED' ||
-        err?.code === 429 ||
-        (typeof err?.message === 'string' &&
-          (err.message.includes('429') || err.message.includes('quota') || err.message.includes('RESOURCE_EXHAUSTED')));
-
-      if (isQuotaOrRateLimit) {
-        console.info(`[CukupAI Engine] Free-tier limit reached for ${model}, attempting next model...`);
-      } else {
-        console.info(`[CukupAI Engine] Note: Model ${model} unavailable (${err?.message || 'error'}), trying next model...`);
-      }
-    } finally {
-      options.abortSignal?.removeEventListener('abort', forwardAbort);
     }
   }
 
-  monitoringEngine.recordAiRequest({
-    endpoint: endpointLabel,
-    model: 'gemini-all-failed',
-    success: false,
-    fallback: true,
-    latencyMs: Date.now() - overallStart,
-    errorCode: lastError?.code ? `HTTP_${lastError.code}` : 'GEMINI_FAILED',
-  });
+  // If Gemini is unavailable or not configured, attempt Meta LLaMA if text prompt is available
+  if (metaApiKey) {
+    try {
+      let promptText = '';
+      if (typeof options.contents === 'string') {
+        promptText = options.contents;
+      } else if (Array.isArray(options.contents)) {
+        promptText = options.contents
+          .map((part: any) => (typeof part === 'string' ? part : part?.text || part?.parts?.[0]?.text || ''))
+          .filter(Boolean)
+          .join('\n');
+      }
 
-  throw lastError;
+      if (promptText) {
+        const metaResultText = await callMetaLlama({
+          prompt: promptText,
+          systemInstruction: options.systemInstruction,
+          responseMimeType: options.responseMimeType,
+          temperature: options.temperature,
+        });
+
+        return { text: metaResultText };
+      }
+    } catch (metaErr: any) {
+      console.info(`[CukupAI Engine] Meta API call error: ${metaErr?.message || metaErr}`);
+      lastError = metaErr;
+    }
+  }
+
+  throw lastError || new Error('No AI provider credentials configured (Gemini or Meta)');
 }
 
 // Helper for local parsing fallback if API key is absent or quota exceeded
@@ -260,35 +244,19 @@ function fallbackParseTransaction(text: string, currentDate: string) {
 
 // 1. Natural language transaction parsing
 app.post('/api/ai/parse-transaction', async (req, res) => {
-  const { text, currentDate, language } = req.body;
-  if (!text || typeof text !== 'string' || !text.trim()) {
+  const { text, currentDate } = req.body;
+  if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: 'Text transaksi diperlukan' });
   }
 
   const todayStr = currentDate || new Date().toISOString().split('T')[0];
-  const reqErrorMsg =
-    language === 'en'
-      ? 'Sorry, analysis failed or took too long. Please type one transaction per sentence or use the Manual Form.'
-      : 'Maaf, analisis gagal atau terlalu lama. Silakan ketik satu transaksi per kalimat atau isi lewat Form Manual.';
 
-  if (!apiKey) {
+  if (!hasAiProvider) {
     return res.json(fallbackParseTransaction(text, todayStr));
   }
 
-  const reqController = new AbortController();
-  const serverTimeoutId = setTimeout(() => {
-    reqController.abort(new Error('REQUEST_TIMEOUT'));
-  }, GEMINI_TIMEOUT_MS);
-
-  const handleClose = () => {
-    if (!res.writableEnded) {
-      reqController.abort(new Error('CLIENT_DISCONNECTED'));
-    }
-  };
-  res.on('close', handleClose);
-
   try {
-    const prompt = `Anda adalah parser transaksi keuangan keluarga Indonesia untuk CUKUP.
+    const prompt = `Anda adalah parser transaksi keuangan keluarga Indonesia untuk CukupAI.
 Analisis input bahasa sehari-hari berikut:
 "${text}"
 
@@ -306,7 +274,6 @@ Ekstrak dan hasilkan JSON dengan schema:
 - note: catatan singkat ramah jika ada ketidakpastian.`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/parse-transaction',
       contents: prompt,
       responseMimeType: 'application/json',
       responseSchema: {
@@ -322,58 +289,13 @@ Ekstrak dan hasilkan JSON dengan schema:
         },
         required: ['type', 'amount', 'category', 'description', 'date', 'confidence'],
       },
-      abortSignal: reqController.signal,
-      timeoutMs: GEMINI_TIMEOUT_MS,
     });
 
-    const rawText = typeof response?.text === 'string' ? response.text.trim() : '';
-    if (!rawText) {
-      return res.status(502).json({ error: reqErrorMsg });
-    }
-
-    let parsed: any;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      return res.status(502).json({ error: reqErrorMsg });
-    }
-
-    const amountNum = Math.round(Number(parsed?.amount));
-    const validType = parsed?.type === 'income' || parsed?.type === 'expense';
-    const validCategory = typeof parsed?.category === 'string' && parsed.category.trim().length > 0;
-    if (!parsed || typeof parsed !== 'object' || !validType || !Number.isFinite(amountNum) || amountNum <= 0 || !validCategory) {
-      return res.status(502).json({ error: reqErrorMsg });
-    }
-
-    return res.json({
-      type: parsed.type,
-      amount: amountNum,
-      category: parsed.category.trim(),
-      description:
-        typeof parsed.description === 'string' && parsed.description.trim()
-          ? parsed.description.trim()
-          : text.trim(),
-      date:
-        typeof parsed.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date.trim())
-          ? parsed.date.trim()
-          : todayStr,
-      confidence:
-        Number.isFinite(Number(parsed.confidence)) && Number(parsed.confidence) >= 0 && Number(parsed.confidence) <= 1
-          ? Number(parsed.confidence)
-          : 0.9,
-      note: typeof parsed.note === 'string' && parsed.note.trim() ? parsed.note.trim() : undefined,
-    });
-  } catch (err: any) {
-    if (res.headersSent || res.writableEnded) {
-      return;
-    }
-    const isTimeout =
-      reqController.signal.aborted ||
-      (typeof err?.message === 'string' && err.message.toLowerCase().includes('timed out'));
-    return res.status(isTimeout ? 504 : 502).json({ error: reqErrorMsg });
-  } finally {
-    clearTimeout(serverTimeoutId);
-    res.off('close', handleClose);
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json(parsed);
+  } catch {
+    console.info('[CukupAI Parser] Handled via local transaction parsing engine.');
+    return res.json(fallbackParseTransaction(text, todayStr));
   }
 });
 
@@ -418,7 +340,7 @@ app.post('/api/ai/scan-receipt', async (req, res) => {
 
   try {
     const prompt = lang === 'en'
-      ? `You are an expert OCR and financial document vision assistant for CUKUP.
+      ? `You are an expert OCR and financial document vision assistant for CukupAI.
 Analyze this receipt photo or mobile banking/e-wallet screenshot (e.g., Indomaret, Alfamart, GoPay, OVO, ShopeePay, DANA, QRIS, BCA Mobile, Mandiri Livin, paper bill).
 Reference date: ${todayStr}
 
@@ -433,7 +355,7 @@ Extract into structured JSON:
 - confidence: number between 0.0 and 1.0
 - note: short helpful note in English
 - items: array of visible item line entries with name and price`
-      : `Anda adalah asisten AI OCR struk belanja dan bukti e-wallet untuk CUKUP.
+      : `Anda adalah asisten AI OCR struk belanja dan bukti e-wallet untuk CukupAI.
 Analisis foto struk belanja, nota warung, atau screenshot e-wallet/m-banking (Indomaret, Alfamart, GoPay, OVO, ShopeePay, DANA, QRIS, BCA Mobile, Livin, SPBU, dsb).
 Tanggal referensi: ${todayStr}
 
@@ -450,7 +372,6 @@ Ekstrak ke format JSON:
 - items: rincian barang/pos yang terlihat jelas (nama dan harga)`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/scan-receipt',
       contents: [
         {
           inlineData: {
@@ -523,10 +444,10 @@ app.post('/api/ai/analyze-cashflow', async (req, res) => {
     profile
   } = req.body;
 
-  if (!apiKey) {
+  if (!hasAiProvider) {
     const isDeficit = projectedEndOfMonthBalance < 0 || flexibleFunds < 0;
-    const isWarning = !isDeficit && (averageDailyExpense > safeDailySpending && averageDailyExpense > 0);
-    const status = isDeficit ? 'DEFISIT' : (isWarning ? 'PERLU_WASPADA' : 'AMAN');
+    const isWarning = !isDeficit && (safeDailySpending < averageDailyExpense * 0.7);
+    const status = isDeficit ? 'KRITIS' : (isWarning ? 'PERLU_WASPADA' : 'AMAN');
 
     return res.json({
       status,
@@ -562,7 +483,7 @@ app.post('/api/ai/analyze-cashflow', async (req, res) => {
   }
 
   try {
-    const prompt = `Anda adalah CUKUP, platform kecerdasan arus kas keluarga Indonesia yang jujur, hangat, dan teliti.
+    const prompt = `Anda adalah CukupAI, asisten arus kas keluarga Indonesia yang jujur, hangat, dan teliti.
 Analisis data keuangan aktual berikut:
 - Saldo saat ini: Rp${currentBalance}
 - Total pemasukan bulan ini: Rp${totalIncome}
@@ -585,13 +506,12 @@ Berikan analisis dalam format JSON sesuai skema:
 - safeDailyExplanation: penjelasan transparan rumus batas aman harian dalam bahasa Indonesia yang mudah dipahami orang tua / keluarga.`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/analyze-cashflow',
       contents: prompt,
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
-          status: { type: Type.STRING, enum: ['AMAN', 'PERLU_WASPADA', 'KRITIS', 'DEFISIT'] },
+          status: { type: Type.STRING, enum: ['AMAN', 'PERLU_WASPADA', 'KRITIS'] },
           summary: { type: Type.STRING },
           keyObservations: { type: Type.ARRAY, items: { type: Type.STRING } },
           topSpendingCategories: {
@@ -618,17 +538,9 @@ Berikan analisis dalam format JSON sesuai skema:
     return res.json(parsed);
   } catch {
     console.info('[CukupAI Cashflow] Handled via local structured cashflow engine.');
-    const isDeficit = projectedEndOfMonthBalance < 0 || flexibleFunds < 0;
-    const isWarning = !isDeficit && (averageDailyExpense > safeDailySpending && averageDailyExpense > 0);
-    const status = isDeficit ? 'DEFISIT' : (isWarning ? 'PERLU_WASPADA' : 'AMAN');
-
     return res.json({
-      status,
-      summary: isDeficit
-        ? `Perhatian: Proyeksi arus kas defisit Rp${Math.abs(projectedEndOfMonthBalance||0).toLocaleString('id-ID')}. Perlu penyesuaian anggaran.`
-        : isWarning
-        ? `Belanja harian Anda berjalan di atas batas aman. Tekan pengeluaran fleksibel.`
-        : `Kondisi kas keluarga saat ini aman terkendali.`,
+      status: projectedEndOfMonthBalance < 0 ? 'KRITIS' : 'PERLU_WASPADA',
+      summary: `Proyeksi keuangan menunjukkan Anda perlu menjaga kas hingga akhir bulan.`,
       keyObservations: [
         `Saldo aktif Rp${(currentBalance||0).toLocaleString('id-ID')}`,
         `Sisa hari: ${remainingDays} hari`,
@@ -646,7 +558,7 @@ app.post('/api/ai/generate-deficit-plan', async (req, res) => {
   const { deficitAmount, remainingDays, currentBalance, profile, recentExpenses } = req.body;
   const target = Math.max(100000, Number(deficitAmount) || 500000);
 
-  if (!apiKey) {
+  if (!hasAiProvider) {
     // Local deterministic high-value plan
     const partA_amount = Math.round(target * 0.55 / 10000) * 10000;
     const partB_amount = Math.round(target * 0.15 / 10000) * 10000;
@@ -691,7 +603,7 @@ app.post('/api/ai/generate-deficit-plan', async (req, res) => {
   }
 
   try {
-    const prompt = `Anda adalah CUKUP, spesialis perencana penutupan defisit keuangan keluarga Indonesia.
+    const prompt = `Anda adalah CukupAI, spesialis perencana penutupan defisit keuangan keluarga Indonesia.
 Keluarga ini menghadapi proyeksi kekurangan dana:
 Target Defisit: Rp${target}
 Sisa waktu: ${remainingDays} hari
@@ -709,7 +621,6 @@ Jelaskan asumsi di balik setiap angka.
 Kembalikan format JSON:`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/generate-deficit-plan',
       contents: prompt,
       responseMimeType: 'application/json',
       responseSchema: {
@@ -812,7 +723,7 @@ app.post('/api/ai/generate-opportunities', async (req, res) => {
   const target = Number(deficitTarget) || 700000;
   const days = Number(remainingDays) || 12;
 
-  if (!apiKey) {
+  if (!hasAiProvider) {
     // Provide 3 highly realistic Indonesian household business opportunities
     const perfumeNet = profile?.business?.netProfitPerUnit || 175000;
     const perfumeUnits = Math.ceil(target / perfumeNet);
@@ -892,7 +803,7 @@ app.post('/api/ai/generate-opportunities', async (req, res) => {
   }
 
   try {
-    const prompt = `Anda adalah konsultan peluang penghasilan keluarga Indonesia untuk CUKUP.
+    const prompt = `Anda adalah konsultan peluang penghasilan keluarga Indonesia untuk CukupAI.
 Hasilkan 3 peluang penghasilan TAMBAHAN yang SANGAT PRAKTIS, REALISTIS, dan BERMARTABAT untuk keluarga ini.
 
 PRINSIP WAJIB:
@@ -909,7 +820,6 @@ Data Masukan:
 Kembalikan format JSON:`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/generate-opportunities',
       contents: prompt,
       responseMimeType: 'application/json',
       responseSchema: {
@@ -991,7 +901,7 @@ Kembalikan format JSON:`;
   }
 });
 
-// 5. Tanya Cukup Agent Chat
+// 5. CukupAI Agent Chat
 function generateContextualFallbackReply(query: string, financialContext: any, isEn: boolean, historyMessages?: any[]): string {
   // Combine current query with previous user messages to preserve multi-turn context
   const fullUserText = (historyMessages || [])
@@ -1182,7 +1092,7 @@ function generateContextualFallbackReply(query: string, financialContext: any, i
 
   // Default General Response
   if (isEn) {
-    return `Hello! I am Tanya Cukup, your family financial and micro-business assistant.\n\n` +
+    return `Hello! I am CukupAI, your family financial and micro-business assistant.\n\n` +
       `Current Cash Status: Rp${balStr} | Safe Limit: Rp${safeStr}/day (${days} days left).\n\n` +
       `I can help you with:\n` +
       `• **Business & Income Ideas:** Tactical strategies to sell products, bundling, and marketing.\n` +
@@ -1192,7 +1102,7 @@ function generateContextualFallbackReply(query: string, financialContext: any, i
       `What would you like to discuss or calculate today?`;
   }
 
-  return `Halo! Saya Tanya Cukup, asisten keuangan dan usaha keluarga Anda.\n\n` +
+  return `Halo! Saya CukupAI, asisten keuangan dan usaha keluarga Anda.\n\n` +
     `Status Kas Saat Ini: Saldo Rp${balStr} | Batas Aman Belanja Rp${safeStr}/hari (sisa ${days} hari).\n\n` +
     `Saya dapat membantu Anda dalam berbagai hal:\n` +
     `• **Ide & Strategi Usaha:** Cara menjual produk, membidik pembeli, dan mencari pemasukan tambahan.\n` +
@@ -1212,16 +1122,16 @@ app.post('/api/ai/chat', async (req, res) => {
   const lastUserMsg = [...messages].reverse().find((m: any) => m.role === 'user');
   const userQuery = lastUserMsg?.content || messages[messages.length - 1].content || '';
 
-  // If no Gemini API key configured, use comprehensive contextual fallback
-  if (!apiKey) {
+  // If no AI provider configured, use comprehensive contextual fallback
+  if (!hasAiProvider) {
     const reply = generateContextualFallbackReply(userQuery, financialContext, isEn, messages);
     return res.json({ reply });
   }
 
   try {
     const systemPrompt = isEn
-      ? `You are Tanya Cukup, an empathetic, highly practical, and versatile household financial and business advisor from CUKUP (Financial Resilience Platform for Indonesian families).
-TAGLINE: "Jaga Uang. Jaga Keluarga."
+      ? `You are CukupAI, an empathetic, highly practical, and versatile household financial and business advisor for Indonesian families.
+TAGLINE: "Protect Wealth. Protect Family."
 
 CORE OBJECTIVES & BEHAVIOR:
 1. UNDERSTAND USER INTENT FIRST:
@@ -1240,7 +1150,7 @@ CORE OBJECTIVES & BEHAVIOR:
 
 HOUSEHOLD ACTIVE FINANCIAL DATA:
 ${JSON.stringify(financialContext, null, 2)}`
-      : `Anda adalah Tanya Cukup, asisten keuangan dan usaha mikro keluarga Indonesia dari platform CUKUP yang cerdas, luwes, dan berintegritas tinggi.
+      : `Anda adalah CukupAI, asisten keuangan dan usaha mikro keluarga Indonesia yang cerdas, luwes, dan berintegritas tinggi.
 TAGLINE: "Jaga Uang. Jaga Keluarga."
 
 TUGAS UTAMA & PANDUAN MERESPONS:
@@ -1289,14 +1199,13 @@ ${JSON.stringify(financialContext, null, 2)}`;
     if (sanitizedContents.length === 0 || sanitizedContents[sanitizedContents.length - 1].role !== 'user') {
       sanitizedContents.push({
         role: 'user',
-        parts: [{ text: userQuery || 'Halo Tanya Cukup' }],
+        parts: [{ text: userQuery || 'Halo CukupAI' }],
       });
     }
 
     let response: any = null;
     try {
       response = await callGeminiContent({
-        endpoint: '/api/ai/chat',
         systemInstruction: systemPrompt,
         contents: sanitizedContents,
         temperature: 0.7,
@@ -1382,7 +1291,7 @@ function generateOfflineBansosGuidance(query: string, province?: string, isEn?: 
           domain: 'lapor.go.id',
         },
       ],
-      disclaimer: 'CUKUP is an independent informational guide and is not affiliated with the government or connected to internal ministry databases. Final eligibility, quotas, and disbursements remain the sole authority of responsible government institutions.',
+      disclaimer: 'CukupAI is an independent informational guide and is not affiliated with the government or connected to internal ministry databases. Final eligibility, quotas, and disbursements remain the sole authority of responsible government institutions.',
       warning: 'Beware of social assistance fraud requesting registration fees, OTP codes, bank account details, or unverified .apk file downloads.',
     };
   }
@@ -1444,7 +1353,7 @@ function generateOfflineBansosGuidance(query: string, province?: string, isEn?: 
         domain: 'lapor.go.id',
       },
     ],
-    disclaimer: 'CUKUP bukan perwakilan resmi pemerintah dan tidak terhubung ke basis data internal Kemensos. Keputusan kelayakan, penetapan kuota, dan pencairan bantuan sosial sepenuhnya adalah wewenang kementerian dan dinas terkait.',
+    disclaimer: 'CukupAI bukan perwakilan resmi pemerintah dan tidak terhubung ke basis data internal Kemensos. Keputusan kelayakan, penetapan kuota, dan pencairan bantuan sosial sepenuhnya adalah wewenang kementerian dan dinas terkait.',
     warning: 'Hati-hati terhadap penipuan bansos yang meminta biaya pendaftaran, kode OTP, nomor rekening, atau pengunduhan file .apk tidak resmi.',
   };
 }
@@ -1463,8 +1372,8 @@ app.post('/api/ai/bansos-search', async (req, res) => {
   if (/\b\d{16}\b/.test(rawQuery)) {
     return res.json({
       answer: isEn
-        ? 'For your safety and personal data privacy, never submit a 16-digit National Identity Number (NIK), Family Card (KK) number, or identity documents into this tool. CUKUP strictly does not collect or store identity records. To check your status securely and officially, please visit the Ministry of Social Affairs portal at https://cekbansos.kemensos.go.id directly.'
-        : 'Demi keselamatan dan perlindungan privasi data pribadi Anda, jangan pernah memasukkan Nomor Induk Kependudukan (NIK), nomor Kartu Keluarga, atau foto dokumen identitas ke dalam fitur ini. CUKUP sengaja tidak mengumpulkan atau menyimpan data identitas kependudukan. Untuk memeriksa NIK secara resmi dan terenkripsi, silakan langsung kunjungi portal resmi Kementerian Sosial di https://cekbansos.kemensos.go.id.',
+        ? 'For your safety and personal data privacy, never submit a 16-digit National Identity Number (NIK), Family Card (KK) number, or identity documents into this tool. CukupAI strictly does not collect or store identity records. To check your status securely and officially, please visit the Ministry of Social Affairs portal at https://cekbansos.kemensos.go.id directly.'
+        : 'Demi keselamatan dan perlindungan privasi data pribadi Anda, jangan pernah memasukkan Nomor Induk Kependudukan (NIK), nomor Kartu Keluarga, atau foto dokumen identitas ke dalam fitur ini. CukupAI sengaja tidak mengumpulkan atau menyimpan data identitas kependudukan. Untuk memeriksa NIK secara resmi dan terenkripsi, silakan langsung kunjungi portal resmi Kementerian Sosial di https://cekbansos.kemensos.go.id.',
       sources: [
         {
           title: isEn ? 'Official Kemensos RI Cek Bansos Portal' : 'Portal Cek Bansos Kemensos RI',
@@ -1473,8 +1382,8 @@ app.post('/api/ai/bansos-search', async (req, res) => {
         },
       ],
       disclaimer: isEn 
-        ? 'CUKUP does not facilitate NIK checks in-app to safeguard citizen privacy.'
-        : 'CUKUP tidak pernah memfasilitasi pengecekan NIK di dalam aplikasi demi menjaga privasi warga.',
+        ? 'CukupAI does not facilitate NIK checks in-app to safeguard citizen privacy.'
+        : 'CukupAI tidak pernah memfasilitasi pengecekan NIK di dalam aplikasi demi menjaga privasi warga.',
       warning: isEn
         ? 'Never share KTP photos or NIK numbers with unofficial apps or websites.'
         : 'Jangan pernah membagikan foto KTP atau NIK ke situs/aplikasi tidak resmi.',
@@ -1501,20 +1410,20 @@ app.post('/api/ai/bansos-search', async (req, res) => {
   ];
 
   const disclaimer = isEn
-    ? 'CUKUP is an independent family financial resilience platform and is not an official government entity or database integration. Eligibility and disbursements are determined solely by government authorities.'
-    : 'CUKUP adalah panduan independen dan bukan perwakilan resmi pemerintah atau terintegrasi dengan database bansos kementerian. Kelayakan dan pencairan ditentukan sepenuhnya oleh instansi berwenang.';
+    ? 'CukupAI is an independent family financial assistant and is not an official government entity or database integration. Eligibility and disbursements are determined solely by government authorities.'
+    : 'CukupAI adalah panduan independen dan bukan perwakilan resmi pemerintah atau terintegrasi dengan database bansos kementerian. Kelayakan dan pencairan ditentukan sepenuhnya oleh instansi berwenang.';
 
   const warning = isEn
     ? 'Beware of social assistance scams. Official assistance registration is never charged fees, never requires bank OTPs, and never distributes unofficial .apk apps.'
     : 'Waspada penipuan bansos. Pendaftaran resmi tidak pernah dipungut biaya, tidak memerlukan transfer uang, tidak meminta OTP, dan tidak mengirimkan file aplikasi (.apk).';
 
-  const systemInstruction = `Anda adalah asisten panduan rujukan bantuan sosial di CUKUP (Indonesia).
+  const systemInstruction = `Anda adalah asisten panduan rujukan bantuan sosial di CukupAI (Indonesia).
 Tugas Anda memberikan penjelasan yang akurat, jelas, empatik, dan faktual mengenai prosedur bantuan sosial Kementerian Sosial Republik Indonesia (Kemensos RI).
 
 ATURAN KETAT:
 1. Kemensos RI saat ini mengidentifikasi sumber datanya sebagai DTSEN (Data Terpadu Sosial Ekonomi Nasional) atau pemutakhiran terintegrasi secara berkala. JANGAN menyatakan DTKS sebagai satu-satunya data statis.
 2. JELASKAN alur resmi: Musyawarah Kelurahan/Desa (Musdes/Muskel) -> Verifikasi Lapangan (Dinsos/SLRT/Pendamping) -> Pengesahan Bupati/Walikota -> Penetapan final Kemensos RI.
-3. JANGAN PERNAH menyatakan bahwa kondisi saldo kas di CUKUP otomatis membuat seseorang berhak atau pasti menerima bansos.
+3. JANGAN PERNAH menyatakan bahwa kondisi saldo kas di CukupAI otomatis membuat seseorang berhak atau pasti menerima bansos.
 4. JANGAN PERNAH meminta, menyarankan, atau mengumpulkan NIK atau foto KTP/KK. Arahkan pengguna memasukkan NIK hanya di portal resmi https://cekbansos.kemensos.go.id.
 5. Sampaikan nomor Command Center Kemensos 171 (bebas pulsa) jika membutuhkan klarifikasi langsung.
 6. Berikan jawaban dalam bahasa ${isEn ? 'Inggris' : 'Indonesia'}.`;
@@ -1525,7 +1434,6 @@ ATURAN KETAT:
       : `Pengguna bertanya: "${rawQuery}" (Wilayah domisili: ${province || 'Indonesia'}). Jelaskan secara terstruktur, sebutkan alur resmi kelurahan/desa/dinsos, dan rujuk ke portal cekbansos.kemensos.go.id dan nomor 171.`;
 
     const response = await callGeminiContent({
-      endpoint: '/api/ai/bansos-search',
       systemInstruction,
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       temperature: 0.3,
@@ -1553,231 +1461,29 @@ ATURAN KETAT:
   }
 });
 
-// Endpoint: Smart Social Hub Stage 3 AI Matching Explanation (Strict Privacy & Zero-Hallucination)
-app.post('/api/ai/explain-social-matches', async (req, res) => {
-  const { profile, candidates, language } = req.body || {};
-  const isEn = language === 'en';
-
-  const safeProfile = {
-    province: String(profile?.province || 'Indonesia'),
-    city: String(profile?.city || ''),
-    district: String(profile?.district || ''),
-    primaryNeeds: Array.isArray(profile?.primaryNeeds) ? profile.primaryNeeds : [],
-    urgency: String(profile?.urgency || 'urgent_week'),
-    householdSize: Number(profile?.householdSize) || 1,
-    daysUntilNextIncome:
-      typeof profile?.daysUntilNextIncome === 'number' ? profile.daysUntilNextIncome : null,
-    specialConditions: Array.isArray(profile?.specialConditions) ? profile.specialConditions : [],
-  };
-
-  // Privacy guard: block any accidental 16-digit NIK in text fields
-  const rawBlob = JSON.stringify({ profile, candidates: Array.isArray(candidates) ? candidates.slice(0, 5) : [] });
-  if (/\b\d{16}\b/.test(rawBlob)) {
-    return res.status(400).json({
-      error: isEn
-        ? 'For your privacy, never include a 16-digit NIK or personal identity number.'
-        : 'Demi privasi Anda, jangan masukkan 16 digit NIK atau nomor dokumen identitas.',
-    });
-  }
-
-  const topCandidates = Array.isArray(candidates) ? candidates.slice(0, 4) : [];
-
-  const buildFallbackPayload = () => ({
-    summary:
-      topCandidates.length === 0
-        ? isEn
-          ? 'No candidates matched your exact filters yet. Consider checking official local government PUSKESOS/SLRT channels or broadening your location filter.'
-          : 'Belum ada lembaga rujukan yang sesuai filter saat ini. Anda dapat memperluas pilihan lokasi atau mengecek langsung layanan PUSKESOS/SLRT kelurahan setempat.'
-        : isEn
-        ? `CUKUP helps you discover relevant national referral organizations for ${safeProfile.city || safeProfile.province}. To confirm active programs, quotas, requirements, and latest registration schedules, please confirm directly through each organization's official channel.`
-        : 'CUKUP membantu Anda menemukan lembaga rujukan nasional yang relevan dengan kebutuhan keluarga. Untuk memastikan ketersediaan program, kuota, persyaratan, dan jadwal pendaftaran terbaru, silakan konfirmasi langsung melalui kanal resmi lembaga.',
-    candidateExplanations: topCandidates.map((c: any) => {
-      const orgName = String(c?.organizationName || 'Lembaga Sosial');
-      const statusLabel = String(c?.statusLabel || 'Rujukan Nasional');
-      const isVerified = c?.availabilityStatus === 'active_verified';
-      const reasons = Array.isArray(c?.matchedReasons) ? c.matchedReasons : [];
-      const unconfirmed = Array.isArray(c?.unconfirmedPoints) ? c.unconfirmedPoints : [];
-
-      return {
-        id: String(c?.id || orgName),
-        organizationName: orgName,
-        whyRelevant:
-          reasons.length > 0
-            ? `${reasons.join('; ')} (${isEn ? 'Score' : 'Skor'}: ${c?.totalScore ?? 0}/100).`
-            : isEn
-            ? `Matches general regional or household profile (${statusLabel}).`
-            : `Relevan dengan profil wilayah/kebutuhan keluarga (${statusLabel}).`,
-        confirmedFacts: isVerified
-          ? [
-              isEn
-                ? `Active official program (${c?.programName || orgName})`
-                : `Program aktif resmi (${c?.programName || orgName})`,
-            ]
-          : [
-              isEn
-                ? `Official referral organization (${statusLabel}) with focus: ${c?.focusSummary || '-'}`
-                : `Lembaga rujukan (${statusLabel}) dengan fokus layanan: ${c?.focusSummary || '-'}`,
-            ],
-        needsConfirmation:
-          unconfirmed.length > 0
-            ? unconfirmed
-            : [
-                isEn
-                  ? 'Confirm active program intake, quota, local branch coverage, and required documents directly via official channel.'
-                  : 'Konfirmasi program aktif, kuota, cakupan cabang terdekat, dan syarat dokumen langsung ke kanal resmi lembaga.',
-              ],
-        suggestedQuestions: isEn
-          ? [
-              `Is there an active assistance program open right now in ${safeProfile.city || safeProfile.province}?`,
-              'What are the official free registration steps and required documents?',
-            ]
-          : [
-              `Apakah saat ini ada program bantuan yang sedang dibuka di wilayah ${safeProfile.city || safeProfile.province}?`,
-              'Apa saja syarat resmi, kuota, dan alur pengajuan gratis tanpa perantara yang harus kami ikuti?',
-            ],
-      };
-    }),
-    alternatives: isEn
-      ? [
-          'Check national social assistance status directly at https://cekbansos.kemensos.go.id or call Kemensos 171 (toll-free).',
-          'Visit your local Kelurahan/Desa PUSKESOS/SLRT counter for regional social referral.',
-          'Explore CUKUP Income Recovery & Opportunity tools for practical cashflow steps.',
-        ]
-      : [
-          'Cek status bansos resmi pemerintah secara mandiri di https://cekbansos.kemensos.go.id atau hubungi Kemensos 171 (bebas pulsa).',
-          'Konsultasi langsung ke petugas PUSKESOS / SLRT di Kantor Kelurahan atau Desa setempat.',
-          'Gunakan modul Pemulihan Pendapatan & Tab Peluang CUKUP untuk mencari langkah pemasukan cepat yang realistis.',
-        ],
-    privacyNotice: isEn
-      ? 'No financial balances, transaction histories, NIK, or personal identity documents were transmitted.'
-      : 'Tidak ada saldo kas, riwayat transaksi, NIK, atau dokumen identitas yang dikirimkan.',
-    disclaimer: isEn
-      ? 'CUKUP is an informational matching platform, not an aid provider. Final eligibility belongs to each official institution.'
-      : 'CUKUP adalah platform informasi dan pencocokan, bukan pemberi bantuan. Penetapan kelayakan sepenuhnya wewenang lembaga resmi.',
-    generatedAt: new Date().toISOString(),
-    isOfflineFallback: true,
-  });
-
-  if (!apiKey || topCandidates.length === 0) {
-    return res.json(buildFallbackPayload());
-  }
-
-  try {
-    const systemInstruction = `Anda adalah asisten pencocokan dukungan sosial CUKUP (Indonesia).
-Tugas Anda menjelaskan hasil pencocokan deterministik dengan pendekatan memberdayakan (empowering), hangat, menghormati martabat keluarga, faktual, dan anti-calo.
-
-ATURAN KERAS (ANTI-HALUSINASI):
-1. DILARANG mengarang syarat resmi, nominal bantuan, jadwal buka, atau nomor kontak yang tidak ada pada data kandidat yang diberikan.
-2. DILARANG menjanjikan atau menjamin penerimaan bantuan.
-3. JIKA status program adalah "needs_verification" (Rujukan Nasional), jelaskan dengan bahasa yang positif dan memberdayakan bahwa lembaga tersebut merupakan rujukan nasional yang relevan, dan sarankan pengguna untuk konfirmasi langsung melalui kanal resmi lembaga terkait ketersediaan program, kuota, persyaratan, serta jadwal pendaftaran (hindari istilah teknis administrasi seperti "sedang diverifikasi" atau "data belum selesai").
-4. DILARANG meminta KTP, KK, NIK, rekening bank, atau dokumen medis.
-5. Gunakan bahasa ${isEn ? 'Inggris' : 'Indonesia'} yang jelas dan mudah dipahami.`;
-
-    const prompt = `Profil kebutuhan keluarga (non-sensitif):
-${JSON.stringify(safeProfile, null, 2)}
-
-Kandidat teratas hasil penyaringan & skoring deterministik:
-${JSON.stringify(topCandidates, null, 2)}
-
-Jelaskan:
-1. Ringkasan singkat mengapa kandidat di atas relevan dan mana yang masih perlu konfirmasi.
-2. Penjelasan per kandidat: fakta terkonfirmasi vs poin yang harus dikonfirmasi langsung, serta contoh pertanyaan sopan saat menghubungi lembaga.
-3. Langkah alternatif (cekbansos.kemensos.go.id, PUSKESOS/SLRT, pemulihan pendapatan).`;
-
-    const response = await callGeminiContent({
-      endpoint: '/api/ai/explain-social-matches',
-      systemInstruction,
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      temperature: 0.25,
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          summary: { type: Type.STRING },
-          candidateExplanations: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                organizationName: { type: Type.STRING },
-                whyRelevant: { type: Type.STRING },
-                confirmedFacts: { type: Type.ARRAY, items: { type: Type.STRING } },
-                needsConfirmation: { type: Type.ARRAY, items: { type: Type.STRING } },
-                suggestedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-              },
-              required: [
-                'id',
-                'organizationName',
-                'whyRelevant',
-                'confirmedFacts',
-                'needsConfirmation',
-                'suggestedQuestions',
-              ],
-            },
-          },
-          alternatives: { type: Type.ARRAY, items: { type: Type.STRING } },
-        },
-        required: ['summary', 'candidateExplanations', 'alternatives'],
-      },
-    });
-
-    const parsed = JSON.parse(response.text || '{}');
-    const fallback = buildFallbackPayload();
-    return res.json({
-      summary: parsed.summary || fallback.summary,
-      candidateExplanations: Array.isArray(parsed.candidateExplanations)
-        ? parsed.candidateExplanations
-        : fallback.candidateExplanations,
-      alternatives: Array.isArray(parsed.alternatives) ? parsed.alternatives : fallback.alternatives,
-      privacyNotice: fallback.privacyNotice,
-      disclaimer: fallback.disclaimer,
-      generatedAt: new Date().toISOString(),
-      isOfflineFallback: false,
-    });
-  } catch {
-    console.info('[CUKUP SocialHub] Served match explanation via deterministic local engine.');
-    return res.json(buildFallbackPayload());
-  }
-});
-
-// Mount CUKUP Founder Monitoring System routes
-app.use('/api', createMonitoringRouter(monitoringEngine));
-
-// Guarantee /api/* requests never fall through to HTML SPA fallback
-app.use('/api', (_req, res) => {
-  return res.status(404).json({ error: 'API endpoint not found' });
-});
-
-// Express error-handling middleware to ensure JSON responses on body-parse or payload errors
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  if (req.path.startsWith('/api') || req.headers.accept?.includes('application/json')) {
-    const status = err?.status || err?.statusCode || 500;
-    return res.status(status).json({
-      error: err?.message || 'Internal server error',
-    });
-  }
-  return next(err);
-});
-
 // Serve frontend with Vite in dev, static files in prod
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  const distPath = path.resolve(process.cwd(), 'dist');
+  const distExists = fs.existsSync(path.resolve(distPath, 'index.html'));
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' && distExists);
+
+  if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CUKUP server listening on port ${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`CukupAI server listening on ${HOST}:${PORT}`);
   });
 }
 
