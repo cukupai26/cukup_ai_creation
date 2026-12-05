@@ -1,4 +1,4 @@
-import { ConsentStatus, MONITORING_FEATURES } from './types';
+import { type ConsentStatus, MONITORING_FEATURES } from './types.ts';
 
 export interface LocalConsentRecord {
   status: ConsentStatus;

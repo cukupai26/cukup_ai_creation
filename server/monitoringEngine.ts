@@ -4,25 +4,25 @@ import crypto from 'crypto';
 import { getApps, getApp, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import {
-  AiUsageSummary,
-  CleanupAuditEntry,
-  CleanupCategory,
-  ConsentStatus,
-  FeatureEventInput,
-  FeatureUsageSummary,
-  FounderDashboardReport,
-  ImpactCheckpointAggregate,
-  LifecyclePolicyStatus,
   MONITORING_FEATURES,
-  MonitoringFeatureKey,
-  MonthlyTimePoint,
-  PilotCheckpoint,
-  PilotImpactInput,
-  SystemHealthSignalInput,
-  SystemHealthSummary,
   FEATURE_LABELS_ID,
-} from '../src/monitoring/types';
-import { isValidLocalAnonymousUuid } from '../src/monitoring/sessionPolicy';
+  type AiUsageSummary,
+  type CleanupAuditEntry,
+  type CleanupCategory,
+  type ConsentStatus,
+  type FeatureEventInput,
+  type FeatureUsageSummary,
+  type FounderDashboardReport,
+  type ImpactCheckpointAggregate,
+  type LifecyclePolicyStatus,
+  type MonitoringFeatureKey,
+  type MonthlyTimePoint,
+  type PilotCheckpoint,
+  type PilotImpactInput,
+  type SystemHealthSignalInput,
+  type SystemHealthSummary,
+} from '../src/monitoring/types.ts';
+import { isValidLocalAnonymousUuid } from '../src/monitoring/sessionPolicy.ts';
 
 export interface VerifiedTokenPayload {
   uid: string;

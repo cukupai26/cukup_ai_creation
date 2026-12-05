@@ -29,7 +29,10 @@ COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
+COPY --from=builder /app/server ./server
+COPY --from=builder /app/src/monitoring ./src/monitoring
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
 
 # Cloud Run listens on port 8080 by default
 EXPOSE 8080

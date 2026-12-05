@@ -1,12 +1,11 @@
 import express from 'express';
 import http from 'http';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
-import { FounderMonitoringEngine } from './server/monitoringEngine';
-import { createMonitoringRouter } from './server/monitoringRoutes';
+import { FounderMonitoringEngine } from './server/monitoringEngine.ts';
+import { createMonitoringRouter } from './server/monitoringRoutes.ts';
 
 dotenv.config();
 
@@ -27,7 +26,7 @@ function resolveServerPort(): number {
   if (process.env.APP_PORT) {
     return Number(process.env.APP_PORT);
   }
-  if (process.env.NODE_ENV === 'production' && process.env.PORT) {
+  if (process.env.NODE_ENV !== 'development' && process.env.PORT) {
     return Number(process.env.PORT) || 8080;
   }
   if (process.env.PORT && process.env.PORT !== '8080') {
@@ -1781,6 +1780,7 @@ async function startServer() {
     (process.env.NODE_ENV !== 'development' && distExists);
 
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

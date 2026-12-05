@@ -1,6 +1,6 @@
 import express from 'express';
-import { containsForbiddenPiiPayload, FounderMonitoringEngine } from './monitoringEngine';
-import { CleanupCategory, PilotImpactInput, SystemHealthSignalInput } from '../src/monitoring/types';
+import { containsForbiddenPiiPayload, FounderMonitoringEngine } from './monitoringEngine.ts';
+import type { CleanupCategory, PilotImpactInput, SystemHealthSignalInput } from '../src/monitoring/types.ts';
 
 export function createMonitoringRouter(engine: FounderMonitoringEngine): express.Router {
   const router = express.Router();
