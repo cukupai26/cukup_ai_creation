@@ -18,6 +18,7 @@ import {
 import { Language, Transaction, TransactionType, ReceiptScanResult } from '../types';
 import { getTranslation } from '../utils/i18n';
 import { formatIDR } from '../utils/calculations';
+import { safeFetchJson } from '../utils/api';
 
 interface ReceiptScannerModalProps {
   isOpen: boolean;
@@ -72,19 +73,20 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     setScanError(null);
 
     try {
-      const res = await fetch('/api/ai/scan-receipt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: base64Data,
-          mimeType: mime,
-          currentDate: new Date().toISOString().split('T')[0],
-          language: lang,
-        }),
-      });
-
-      if (!res.ok) throw new Error(lang === 'en' ? 'Failed to analyze receipt' : 'Gagal memproses struk');
-      const data: ReceiptScanResult = await res.json();
+      const data = await safeFetchJson<ReceiptScanResult>(
+        '/api/ai/scan-receipt',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: base64Data,
+            mimeType: mime,
+            currentDate: new Date().toISOString().split('T')[0],
+            language: lang,
+          }),
+        },
+        lang === 'en' ? 'Failed to analyze receipt' : 'Gagal memproses struk'
+      );
       setScanResult(data);
     } catch (err: any) {
       setScanError(err.message || (lang === 'en' ? 'Scan failed. Please try again.' : 'Pemindaian gagal. Coba lagi.'));

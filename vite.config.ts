@@ -14,10 +14,10 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'CukupAI - Jaga Uang. Jaga Keluarga.',
-          short_name: 'CukupAI',
-          description: 'Asisten arus kas keluarga berbasis AI untuk mencatat keuangan cepat, deteksi defisit dini, dan strategi peluang penghasilan realistis.',
-          theme_color: '#0F382A',
+          name: 'CUKUP — Jaga Uang. Jaga Keluarga.',
+          short_name: 'CUKUP',
+          description: 'CUKUP adalah platform kecerdasan keuangan keluarga yang membantu rumah tangga dan pelaku usaha mikro mengelola pengeluaran, mengantisipasi kekurangan uang, dan menemukan peluang pemasukan tambahan.',
+          theme_color: '#1F3A2B',
           background_color: '#F7F5EE',
           display: 'standalone',
           orientation: 'portrait',
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

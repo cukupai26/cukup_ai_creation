@@ -245,7 +245,7 @@ export function findVerifiedBansosOffice(province: string, cityOrRegency?: strin
   return {
     office: null,
     isCustomFallback: true,
-    guidanceMessage: `Data kantor dinas sosial lokal untuk wilayah "${province}${cityOrRegency ? ' - ' + cityOrRegency : ''}" belum terverifikasi secara resmi di direktori CukupAI. Demi keamanan dan akurasi informasi, silakan datang langsung ke Kantor Kelurahan/Desa setempat atau hubungi Command Center Kemensos resmi bebas pulsa di nomor 171.`,
+    guidanceMessage: `Data kantor dinas sosial lokal untuk wilayah "${province}${cityOrRegency ? ' - ' + cityOrRegency : ''}" belum terverifikasi secara resmi di direktori CUKUP. Demi keamanan dan akurasi informasi, silakan datang langsung ke Kantor Kelurahan/Desa setempat atau hubungi Command Center Kemensos resmi bebas pulsa di nomor 171.`,
   };
 }
 

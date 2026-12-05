@@ -24,8 +24,8 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ lang = 'id' 
       <WifiOff className="w-3.5 h-3.5 text-amber-400" />
       <span>
         {lang === 'en' 
-          ? 'Offline Mode — CukupAI works offline with cached data.' 
-          : 'Mode Luar Jaringan — CukupAI tetap aktif dengan data tersimpan.'}
+          ? 'Offline Mode — CUKUP works offline with cached data.' 
+          : 'Mode Luar Jaringan — CUKUP tetap aktif dengan data tersimpan.'}
       </span>
     </div>
   );

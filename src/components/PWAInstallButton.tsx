@@ -38,7 +38,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <>
         <button
           onClick={handleInstallClick}
-          aria-label={lang === 'en' ? 'Install CukupAI App' : 'Pasang Aplikasi CukupAI'}
+          aria-label={lang === 'en' ? 'Install CUKUP App' : 'Pasang Aplikasi CUKUP'}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-[#C59B27]/15 text-[#9C7716] hover:bg-[#C59B27]/25 hover:text-[#7A5B0B] border border-[#C59B27]/30 transition-all active:scale-95 shadow-xs"
         >
           <Download className="w-3.5 h-3.5 text-[#C59B27]" />
@@ -81,7 +81,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-sm tracking-tight text-white">
-                  {lang === 'en' ? 'Install CukupAI on Home Screen' : 'Pasang CukupAI di HP Anda'}
+                  {lang === 'en' ? 'Install CUKUP on Home Screen' : 'Pasang CUKUP di HP Anda'}
                 </span>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-[#C59B27] text-[#0F382A]">
                   PWA Ringan
@@ -135,7 +135,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           </div>
           <div>
             <div className="font-semibold text-xs text-[#192A24]">
-              {lang === 'en' ? 'Install CukupAI Web App' : 'Pasang Aplikasi di Layar Utama'}
+              {lang === 'en' ? 'Install CUKUP Web App' : 'Pasang Aplikasi di Layar Utama'}
             </div>
             <div className="text-[11px] text-[#5E7167]">
               {lang === 'en' ? 'Fast, full-screen mobile app' : 'Aplikasi ringan hemat kuota'}
@@ -180,7 +180,7 @@ const IOSInstallModal: React.FC<IOSInstallModalProps> = ({ lang, isIOS, onClose 
             </div>
             <div>
               <h3 className="font-bold text-sm text-[#0F382A]">
-                {lang === 'en' ? 'Install CukupAI on Mobile' : 'Pasang CukupAI di HP'}
+                {lang === 'en' ? 'Install CUKUP on Mobile' : 'Pasang CUKUP di HP'}
               </h3>
               <p className="text-[11px] text-[#5E7167]">
                 {isIOS ? 'Safari iOS (iPhone / iPad)' : 'Browser Mobile'}
@@ -230,9 +230,9 @@ const IOSInstallModal: React.FC<IOSInstallModalProps> = ({ lang, isIOS, onClose 
                 </div>
                 <div className="text-xs text-[#192A24] leading-relaxed">
                   {lang === 'en' ? (
-                    <>Tap <strong className="font-semibold text-[#0F382A]">Add</strong> in the top right. CukupAI is now ready on your home screen!</>
+                    <>Tap <strong className="font-semibold text-[#0F382A]">Add</strong> in the top right. CUKUP is now ready on your home screen!</>
                   ) : (
-                    <>Tekan <strong className="font-semibold text-[#0F382A]">Tambah / Add</strong> di pojok kanan atas. CukupAI siap diakses seperti aplikasi asli!</>
+                    <>Tekan <strong className="font-semibold text-[#0F382A]">Tambah / Add</strong> di pojok kanan atas. CUKUP siap diakses seperti aplikasi asli!</>
                   )}
                 </div>
               </div>

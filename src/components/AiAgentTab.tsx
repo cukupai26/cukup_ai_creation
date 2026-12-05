@@ -18,6 +18,7 @@ import {
 } from '../types';
 import { CashflowMetrics, formatIDR } from '../utils/calculations';
 import { getTranslation, formatI18n } from '../utils/i18n';
+import { safeFetchJson } from '../utils/api';
 
 interface AiAgentTabProps {
   metrics: CashflowMetrics;
@@ -124,24 +125,22 @@ export const AiAgentTab: React.FC<AiAgentTabProps> = ({
         recentTransactions: transactions.slice(-8),
       };
 
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [...messages, userMsg].map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          financialContext,
-          language: lang,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(lang === 'en' ? 'Connection to AI service failed.' : 'Koneksi ke asisten AI terganggu.');
-      }
-      
-      const data = await res.json();
+      const data = await safeFetchJson<{ reply?: string; error?: string }>(
+        '/api/ai/chat',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [...messages, userMsg].map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            financialContext,
+            language: lang,
+          }),
+        },
+        lang === 'en' ? 'Connection to AI service failed.' : 'Koneksi ke asisten AI terganggu.'
+      );
 
       if (data.error && !data.reply) {
         throw new Error(data.error);
@@ -158,7 +157,7 @@ export const AiAgentTab: React.FC<AiAgentTabProps> = ({
     } catch (err: any) {
       setLastFailedQuery(query.trim());
       setErrorMessage(
-        err?.message || (lang === 'en' ? 'Unable to reach CukupAI. Please try again.' : 'Gagal menghubungi CukupAI. Silakan coba lagi.')
+        err?.message || (lang === 'en' ? 'Unable to reach Tanya Cukup. Please try again.' : 'Gagal menghubungi Tanya Cukup. Silakan coba lagi.')
       );
     } finally {
       setIsLoading(false);
